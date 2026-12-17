@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "1.0.0",
+  "basedOn": [
+    "Anthropic Effective Harnesses (Orchestrator-Worker + Persistent State)",
+    "GitHub Spec-Kit (Constitution -> Spec -> Plan -> Tasks -> Implement)",
+    "obra/superpowers (Worktree Isolation + Verification Before Completion)"
+  ],
+  "project": {
+    "name": "Dunamis Makeup",
+    "integrationBranch": "developer",
+    "releaseBranch": "main",
+    "protectedBranches": ["main", "master"],
+    "constitutionPath": "docs/constitution.md",
+    "rulesPath": "AGENTS.md",
+    "specsDir": "specs",
+    "runsDir": ".agents/harness/runs"
+  },
+  "guardrails": {
+    "confirmPaths": ["specs/", "pom.xml", "frontend/package.json"],
+    "blockedCommands": [
+      "git push --force",
+      "git push -f",
+      "git reset --hard"
+    ],
+    "protectReleaseBranchCheckout": true,
+    "protectReleaseBranchDirectPush": true
+  },
+  "workers": {
+    "backend": {
+      "title": "Worker Backend",
+      "ownedPaths": ["src/main/**", "src/test/**", "pom.xml", "Dockerfile"],
+      "verifyCommands": [".\\mvnw.cmd test"]
+    },
+    "frontend": {
+      "title": "Worker Frontend",
+      "ownedPaths": ["frontend/src/**", "frontend/public/**", "frontend/index.html"],
+      "verifyCommands": [
+        "npm --prefix frontend run lint",
+        "npm --prefix frontend run build",
+        "npm --prefix frontend test"
+      ]
+    },
+    "qa": {
+      "title": "Worker QA & Review",
+      "ownedPaths": ["src/test/**", "frontend/src/**/__tests__/**", "docs/**"],
+      "verifyCommands": [
+        "npm --prefix frontend run lint",
+        "npm --prefix frontend run build",
+        ".\\mvnw.cmd test"
+      ]
+    }
+  },
+  "gates": {
+    "quick": [
+      { "name": "frontend-lint", "cmd": "npm --prefix frontend run lint", "required": true },
+      { "name": "frontend-build", "cmd": "npm --prefix frontend run build", "required": true },
+      { "name": "backend-compile", "cmd": ".\\mvnw.cmd test-compile", "required": true }
+    ],
+    "full": [
+      { "name": "frontend-lint", "cmd": "npm --prefix frontend run lint", "required": true },
+      { "name": "frontend-build", "cmd": "npm --prefix frontend run build", "required": true },
+      { "name": "frontend-test", "cmd": "npm --prefix frontend test", "required": true },
+      { "name": "backend-test", "cmd": ".\\mvnw.cmd test", "required": true }
+    ]
+  }
+}

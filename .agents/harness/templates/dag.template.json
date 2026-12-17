@@ -1,0 +1,46 @@
+{
+  "specId": "spec-000",
+  "title": "Nombre descriptivo de la Spec",
+  "specPath": "specs/spec 000/000-nombre.spec.md",
+  "integrationBranch": "developer",
+  "targetReleaseBranch": "main",
+  "status": "planned",
+  "tasks": [
+    {
+      "id": "T-001",
+      "title": "Implementar contrato y servicio backend",
+      "worker": "backend",
+      "dependsOn": [],
+      "ownedPaths": ["src/main/java/...", "src/test/java/..."],
+      "acceptanceCriteria": [
+        "DTO validado con Bean Validation",
+        "Pruebas unitarias e integración en verde"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "T-002",
+      "title": "Implementar vista y cliente API frontend",
+      "worker": "frontend",
+      "dependsOn": [],
+      "ownedPaths": ["frontend/src/..."],
+      "acceptanceCriteria": [
+        "oxlint 0 warnings y tsc/vite build limpio",
+        "Paridad con demoStore si aplica"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "T-003",
+      "title": "Validación integral QA, revisión y gate de integración",
+      "worker": "qa",
+      "dependsOn": ["T-001", "T-002"],
+      "ownedPaths": ["src/test/**", "frontend/src/**/__tests__/**"],
+      "acceptanceCriteria": [
+        "Todos los criterios de la Spec verificados",
+        "verify_gate.ps1 en verde antes de PR a main"
+      ],
+      "status": "pending"
+    }
+  ]
+}
