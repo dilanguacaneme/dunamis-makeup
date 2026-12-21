@@ -10,6 +10,7 @@ import type {
   CategoriaInput,
   EstadoPagoFactura,
   MedioPago,
+  AbonoFactura,
 } from '../types';
 
 export const INITIAL_DEMO_CATEGORIES: Categoria[] = [
@@ -168,6 +169,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 1,
         productoId: INITIAL_DEMO_PRODUCTS[0].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[0].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[0].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[0].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[0].precio,
         cantidad: 1,
         subtotal: 85000,
@@ -176,6 +179,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 2,
         productoId: INITIAL_DEMO_PRODUCTS[1].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[1].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[1].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[1].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[1].precio,
         cantidad: 1,
         subtotal: 48000,
@@ -198,6 +203,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 3,
         productoId: INITIAL_DEMO_PRODUCTS[6].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[6].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[6].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[6].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[6].precio,
         cantidad: 2,
         subtotal: 90000,
@@ -220,6 +227,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 4,
         productoId: INITIAL_DEMO_PRODUCTS[9].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[9].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[9].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[9].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[9].precio,
         cantidad: 1,
         subtotal: 110000,
@@ -242,6 +251,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 5,
         productoId: INITIAL_DEMO_PRODUCTS[7].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[7].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[7].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[7].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[7].precio,
         cantidad: 1,
         subtotal: 38000,
@@ -250,6 +261,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 6,
         productoId: INITIAL_DEMO_PRODUCTS[1].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[1].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[1].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[1].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[1].precio,
         cantidad: 1,
         subtotal: 48000,
@@ -272,6 +285,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 7,
         productoId: INITIAL_DEMO_PRODUCTS[2].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[2].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[2].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[2].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[2].precio,
         cantidad: 1,
         subtotal: 62000,
@@ -280,6 +295,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 8,
         productoId: INITIAL_DEMO_PRODUCTS[0].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[0].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[0].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[0].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[0].precio,
         cantidad: 1,
         subtotal: 85000,
@@ -302,6 +319,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 9,
         productoId: INITIAL_DEMO_PRODUCTS[4].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[4].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[4].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[4].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[4].precio,
         cantidad: 1,
         subtotal: 34000,
@@ -310,6 +329,8 @@ const INITIAL_DEMO_INVOICES: Factura[] = [
         id: 10,
         productoId: INITIAL_DEMO_PRODUCTS[8].id,
         productoNombre: INITIAL_DEMO_PRODUCTS[8].nombre,
+        productoTono: INITIAL_DEMO_PRODUCTS[8].tono || 'NO_APLICA',
+        marcaNombre: INITIAL_DEMO_PRODUCTS[8].marca?.nombre || null,
         precioUnitario: INITIAL_DEMO_PRODUCTS[8].precio,
         cantidad: 1,
         subtotal: 42000,
@@ -751,19 +772,26 @@ class DemoStore {
       throw new Error('La factura debe tener al menos un producto');
     }
 
-    // FASE 1: Validación previa atómica de existencias y estado activo
+    // FASE 1: Validación previa atómica de existencias (consolidando líneas repetidas) y estado activo
+    const cantidadesPorProducto = new Map<number, number>();
     for (const item of input.detalles) {
       if (!item.cantidad || item.cantidad <= 0) {
         throw new Error('La cantidad de cada producto debe ser mayor que cero');
       }
-      const product = this.products.find((p) => p.id === item.producto.id);
+      const prodId = item.producto.id;
+      const product = this.products.find((p) => p.id === prodId);
       if (!product) {
-        throw new Error(`Producto #${item.producto.id} no encontrado`);
+        throw new Error(`Producto #${prodId} no encontrado`);
       }
       if (product.activo !== undefined && !product.activo) {
         throw new Error(`No se puede facturar el producto "${product.nombre}" porque está inactivo`);
       }
-      if (product.cantidad < item.cantidad) {
+      cantidadesPorProducto.set(prodId, (cantidadesPorProducto.get(prodId) ?? 0) + item.cantidad);
+    }
+
+    for (const [prodId, cantidadTotal] of cantidadesPorProducto.entries()) {
+      const product = this.products.find((p) => p.id === prodId)!;
+      if (product.cantidad < cantidadTotal) {
         throw new Error(`Stock insuficiente para "${product.nombre}". Disponible: ${product.cantidad} unidades.`);
       }
     }
@@ -780,9 +808,11 @@ class DemoStore {
       total += subtotal;
 
       detallesProcesados.push({
-        id: Date.now() + Math.floor(Math.random() * 1000),
+        id: Date.now() + detallesProcesados.length,
         productoId: product.id,
         productoNombre: product.nombre,
+        productoTono: product.tono || 'NO_APLICA',
+        marcaNombre: product.marca?.nombre || null,
         precioUnitario: product.precio,
         cantidad: item.cantidad,
         subtotal,
@@ -809,18 +839,38 @@ class DemoStore {
       saldoPendiente = Math.max(0, total - valorAbonado);
     }
 
+    const vendedorNombre = currentUser?.fullName || 'Maryuri Andrea Salazar';
+    const vendedorUsuario = currentUser?.username || 'maryuri';
+
+    const abonos: AbonoFactura[] =
+      (estadoPago === 'PAGADA' || estadoPago === 'PARCIAL' || estadoPago === 'ABONO_PARCIAL') &&
+      valorAbonado > 0
+        ? [
+            {
+              id: Date.now(),
+              facturaId: nextId,
+              monto: valorAbonado,
+              fecha: today,
+              medioPago: input.medioPagoInicial || 'EFECTIVO',
+              notas: input.notasPago || null,
+              usuarioRegistro: vendedorUsuario,
+            },
+          ]
+        : [];
+
     const newInvoice: Factura = {
       id: nextId,
       cliente: input.cliente.trim(),
       telefonoCliente: input.telefonoCliente ? input.telefonoCliente.trim() : '',
-      vendedorNombre: currentUser?.fullName || 'Maryuri Andrea Salazar',
-      vendedorUsuario: currentUser?.username || 'maryuri',
+      vendedorNombre,
+      vendedorUsuario,
       fecha: today,
       total,
       detalles: detallesProcesados,
       estadoPago,
       valorAbonado,
       saldoPendiente,
+      abonos,
     };
 
     this.invoices.unshift(newInvoice);
@@ -893,7 +943,7 @@ class DemoStore {
       id: Date.now(),
       facturaId: invoice.id,
       monto: additionalPayment,
-      fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
+      fecha: new Date().toISOString(),
       medioPago,
       notas: notas || null,
     });

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test --experimental-strip-types src/services/__tests__/demoStore.test.ts src/services/__tests__/api.test.ts src/components/__tests__/loginScreen.test.ts",
+    "test": "node --test --experimental-strip-types src/services/__tests__/demoStore.test.ts src/services/__tests__/api.test.ts src/components/__tests__/loginScreen.test.ts src/utils/__tests__/dateFormat.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

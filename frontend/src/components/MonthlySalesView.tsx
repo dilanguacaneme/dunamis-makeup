@@ -17,6 +17,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { downloadInvoicePDF, formatCOP } from '../services/pdfGenerator';
+import { formatFechaParts, getColombiaMonthKey } from '../utils/dateFormat';
 import type { Factura, FilterPaymentStatus, EstadoPagoFactura } from '../types';
 
 interface MonthlySalesViewProps {
@@ -36,8 +37,9 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   const availableMonths = useMemo(() => {
     const monthsSet = new Set<string>();
     invoices.forEach((inv) => {
-      if (inv.fecha && inv.fecha.length >= 7) {
-        monthsSet.add(inv.fecha.substring(0, 7));
+      const monthKey = getColombiaMonthKey(inv.fecha);
+      if (monthKey) {
+        monthsSet.add(monthKey);
       }
     });
     // Sort descending (most recent first)
@@ -73,7 +75,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   // Invoices filtered by month
   const monthInvoices = useMemo(() => {
     if (selectedMonth === 'TODOS') return invoices;
-    return invoices.filter((inv) => inv.fecha && inv.fecha.startsWith(selectedMonth));
+    return invoices.filter((inv) => getColombiaMonthKey(inv.fecha) === selectedMonth);
   }, [invoices, selectedMonth]);
 
   // Total count of cancelled invoices in the selected month
@@ -798,7 +800,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
             <thead>
               <tr>
                 <th style={{ width: '5.5rem' }}>N° Factura</th>
-                <th style={{ width: '7rem' }}>Fecha</th>
+                <th style={{ width: '8.5rem' }}>Fecha</th>
                 <th>Cliente</th>
                 <th>Vendedor(a)</th>
                 <th style={{ textAlign: 'right', width: '8.5rem' }}>Total</th>
@@ -834,7 +836,21 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                       #{invoice.id}
                     </td>
                     <td style={{ color: 'var(--color-text-muted)', fontSize: '0.825rem' }}>
-                      {invoice.fecha || '—'}
+                      {(() => {
+                        const { dateLabel, timeLabel } = formatFechaParts(invoice.fecha);
+                        return (
+                          <div style={{ lineHeight: 1.25 }}>
+                            <div style={{ fontWeight: 500, color: 'var(--color-text-main)' }}>
+                              {dateLabel}
+                            </div>
+                            {timeLabel && (
+                              <div style={{ fontSize: '0.73rem', color: 'var(--color-text-subtle)' }}>
+                                {timeLabel}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td>
                       <div

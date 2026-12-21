@@ -108,6 +108,7 @@ class FacturaIntegrationTest {
 
         productoBase = new Producto();
         productoBase.setNombre("Base Cushion");
+        productoBase.setTono("03");
         productoBase.setPrecio(45000.0);
         productoBase.setCantidad(20);
         productoBase.setTotalProducto(900000.0);
@@ -118,6 +119,7 @@ class FacturaIntegrationTest {
 
         productoLabial = new Producto();
         productoLabial.setNombre("Labial Velvet");
+        productoLabial.setTono("NO_APLICA");
         productoLabial.setPrecio(15000.0);
         productoLabial.setCantidad(10);
         productoLabial.setTotalProducto(150000.0);
@@ -157,7 +159,11 @@ class FacturaIntegrationTest {
                 .andExpect(jsonPath("$.estadoPago", is("PAGADA")))
                 .andExpect(jsonPath("$.saldoPendiente", is(0.0)))
                 .andExpect(jsonPath("$.anulada", is(false)))
-                .andExpect(jsonPath("$.detalles", hasSize(2)));
+                .andExpect(jsonPath("$.detalles", hasSize(2)))
+                .andExpect(jsonPath("$.detalles[0].productoTono", is("03")))
+                .andExpect(jsonPath("$.detalles[0].marcaNombre", is("Trendy")))
+                .andExpect(jsonPath("$.detalles[1].productoTono", is("NO_APLICA")))
+                .andExpect(jsonPath("$.detalles[1].marcaNombre", is("Trendy")));
 
         // Verificar que el inventario se descontó en la BD
         Producto baseActualizada = productoRepository.findById(productoBase.getId()).orElseThrow();
@@ -192,6 +198,48 @@ class FacturaIntegrationTest {
         // Verificar que las existencias permanecieron intactas
         Producto labial = productoRepository.findById(productoLabial.getId()).orElseThrow();
         assertEquals(10, labial.getCantidad());
+    }
+
+    @Test
+    @DisplayName("GET /factura/obtener-factura-por-id/{id} serializa detalles[0].productoTono y marcaNombre (RF-007)")
+    void testObtenerFacturaPorIdSerializaProductoTonoYMarca() throws Exception {
+        Factura f = new Factura();
+        f.setCliente("Cliente Consulta Tono");
+        f.setVendedorUsuario("admin_factura_test");
+        f.setVendedorNombre("Admin Factura");
+        f.setFecha(LocalDateTime.now());
+        f.setTotal(60000.0);
+        f.setEstadoPago(EstadoPagoFactura.PAGADA);
+        f.setValorAbonado(60000.0);
+        f.setSaldoPendiente(0.0);
+        f.setAnulada(false);
+
+        DetalleFactura d1 = new DetalleFactura();
+        d1.setFactura(f);
+        d1.setProducto(productoBase);
+        d1.setCantidad(1);
+        d1.setPrecioUnitario(45000.0);
+        d1.setSubtotal(45000.0);
+
+        DetalleFactura d2 = new DetalleFactura();
+        d2.setFactura(f);
+        d2.setProducto(productoLabial);
+        d2.setCantidad(1);
+        d2.setPrecioUnitario(15000.0);
+        d2.setSubtotal(15000.0);
+
+        f.setDetalles(new ArrayList<>(List.of(d1, d2)));
+        Factura guardada = facturaRepository.save(f);
+
+        mockMvc.perform(get("/factura/obtener-factura-por-id/" + guardada.getId())
+                        .session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id", is(guardada.getId().intValue())))
+                .andExpect(jsonPath("$.detalles", hasSize(2)))
+                .andExpect(jsonPath("$.detalles[0].productoTono", is("03")))
+                .andExpect(jsonPath("$.detalles[0].marcaNombre", is("Trendy")))
+                .andExpect(jsonPath("$.detalles[1].productoTono", is("NO_APLICA")))
+                .andExpect(jsonPath("$.detalles[1].marcaNombre", is("Trendy")));
     }
 
     @Test

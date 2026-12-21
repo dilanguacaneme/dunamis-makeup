@@ -271,6 +271,78 @@ describe('Pruebas Unitarias - demoStore (Modo Demostración Local - Spec 006)', 
         /porque está inactivo/
       );
     });
+
+    it('debe consolidar cantidades de líneas repetidas y rechazar la venta si exceden el stock sin descontar existencias', () => {
+      const stockInicialProd1 = demoStore.getProductById(1)!.cantidad; // 2 unidades
+      const stockInicialProd2 = demoStore.getProductById(2)!.cantidad; // 14 unidades
+
+      assert.throws(
+        () =>
+          demoStore.createInvoice({
+            cliente: 'Cliente Líneas Duplicadas',
+            detalles: [
+              { producto: { id: 2 }, cantidad: 2 },
+              { producto: { id: 1 }, cantidad: 2 },
+              { producto: { id: 1 }, cantidad: 1 }, // Acumula 3 > stock 2
+            ],
+          }, DEMO_ADMIN_USER),
+        /Stock insuficiente/
+      );
+
+      assert.equal(demoStore.getProductById(1)!.cantidad, stockInicialProd1);
+      assert.equal(demoStore.getProductById(2)!.cantidad, stockInicialProd2);
+    });
+
+    it('debe poblar productoTono, marcaNombre y generar el abono inicial en createInvoice cuando valorAbonado > 0', () => {
+      // Factura semilla 1001 también expone productoTono y marcaNombre
+      const semilla = demoStore.getInvoiceById(1001);
+      assert.equal(semilla.detalles![0].productoTono, '3');
+      assert.equal(semilla.detalles![0].marcaNombre, 'Purpure');
+
+      // Venta PAGADA con medio de pago y notas explícitas
+      const facturaPagada = demoStore.createInvoice({
+        cliente: 'Cliente Abono Inicial',
+        detalles: [{ producto: { id: 1 }, cantidad: 1 }],
+        estadoPago: 'PAGADA',
+        medioPagoInicial: 'NEQUI',
+        notasPago: 'Pago inicial por Nequi',
+      }, DEMO_SELLER_USER);
+
+      assert.equal(facturaPagada.detalles![0].productoTono, '3');
+      assert.equal(facturaPagada.detalles![0].marcaNombre, 'Purpure');
+      assert.equal(facturaPagada.abonos?.length, 1);
+      assert.equal(facturaPagada.abonos![0].facturaId, facturaPagada.id);
+      assert.equal(facturaPagada.abonos![0].monto, facturaPagada.total);
+      assert.equal(facturaPagada.abonos![0].medioPago, 'NEQUI');
+      assert.equal(facturaPagada.abonos![0].notas, 'Pago inicial por Nequi');
+      assert.equal(facturaPagada.abonos![0].usuarioRegistro, DEMO_SELLER_USER.username);
+
+      // Venta ABONO_PARCIAL con medio de pago por defecto (EFECTIVO)
+      const facturaParcial = demoStore.createInvoice({
+        cliente: 'Cliente Parcial Inicial',
+        detalles: [{ producto: { id: 2 }, cantidad: 1 }],
+        estadoPago: 'ABONO_PARCIAL',
+        valorAbonado: 20000,
+      }, DEMO_ADMIN_USER);
+
+      assert.equal(facturaParcial.detalles![0].productoTono, '2');
+      assert.equal(facturaParcial.detalles![0].marcaNombre, 'Trendy');
+      assert.equal(facturaParcial.abonos?.length, 1);
+      assert.equal(facturaParcial.abonos![0].monto, 20000);
+      assert.equal(facturaParcial.abonos![0].medioPago, 'EFECTIVO');
+      assert.equal(facturaParcial.abonos![0].notas, null);
+      assert.equal(facturaParcial.abonos![0].usuarioRegistro, DEMO_ADMIN_USER.username);
+
+      // Venta PENDIENTE no debe registrar abonos
+      const facturaPendiente = demoStore.createInvoice({
+        cliente: 'Cliente Pendiente',
+        detalles: [{ producto: { id: 3 }, cantidad: 1 }],
+        estadoPago: 'PENDIENTE',
+      }, DEMO_ADMIN_USER);
+
+      assert.equal(facturaPendiente.valorAbonado, 0);
+      assert.equal(facturaPendiente.abonos?.length, 0);
+    });
   });
 
   describe('4. Abonos, Pagos y Anulación de Facturas (RF-012, RF-013)', () => {
@@ -304,7 +376,7 @@ describe('Pruebas Unitarias - demoStore (Modo Demostración Local - Spec 006)', 
 
     it('debe anular factura y restituir automáticamente el stock de los productos', () => {
       const inv = demoStore.getInvoiceById(1001);
-      const prodId = inv.detalles![0].producto.id;
+      const prodId = (inv.detalles![0].productoId ?? inv.detalles![0].producto?.id)!;
       const cantVendida = inv.detalles![0].cantidad;
 
       const prodAntes = demoStore.getProductById(prodId)!;

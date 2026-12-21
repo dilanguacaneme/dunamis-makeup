@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { inventoryApi } from '../services/api';
 import { downloadInvoicePDF, formatCOP } from '../services/pdfGenerator';
+import { formatFechaParts } from '../utils/dateFormat';
 import type { Factura, Usuario, EstadoPagoFactura, MedioPago } from '../types';
 
 interface InvoiceDetailModalProps {
@@ -305,7 +306,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
               </div>
               {invoice.fechaAnulacion && (
                 <div style={{ fontSize: '0.75rem', opacity: 0.9, marginTop: '0.15rem' }}>
-                  Fecha anulación: {invoice.fechaAnulacion}
+                  Fecha anulación: {formatFechaParts(invoice.fechaAnulacion).fullLabel}
                 </div>
               )}
               <div style={{ fontSize: '0.75rem', fontWeight: 600, marginTop: '0.35rem', color: 'var(--color-rosewood-deep)' }}>
@@ -464,7 +465,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                   <span>Fecha & Atención:</span>
                 </div>
                 <div style={{ fontWeight: 600, color: 'var(--color-text-main)' }}>
-                  {invoice.fecha || 'Hoy'}
+                  {invoice.fecha ? formatFechaParts(invoice.fecha).fullLabel : 'Hoy'}
                 </div>
                 <div style={{ color: 'var(--color-text-muted)', marginTop: '0.15rem' }}>
                   Por: {invoice.vendedorNombre || invoice.vendedorUsuario || 'Dunamis Makeup'}
@@ -491,34 +492,41 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                 </thead>
                 <tbody>
                   {invoice.detalles && invoice.detalles.length > 0 ? (
-                    invoice.detalles.map((detalle, idx) => (
-                      <tr key={idx} style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
-                        <td style={{ padding: '0.65rem 0.25rem' }}>
-                          <div style={{ fontWeight: 600, color: 'var(--color-rosewood-deep)', textDecoration: isAnulada ? 'line-through' : 'none' }}>
-                            {detalle.productoNombre || detalle.producto?.nombre || 'Producto cosmético'}
-                            {detalle.producto?.tono && detalle.producto.tono !== 'NO_APLICA' && (
-                              <span style={{ fontSize: '0.8rem', color: 'var(--color-plum)', marginLeft: '0.35rem', fontWeight: 600 }}>
-                                (Tono {detalle.producto.tono})
-                              </span>
-                            )}
-                          </div>
-                          {detalle.producto?.marca && (
-                            <div style={{ fontSize: '0.725rem', color: 'var(--color-text-subtle)' }}>
-                              Marca: {detalle.producto.marca.nombre}
+                    invoice.detalles.map((detalle, idx) => {
+                      const rawTono = (detalle.productoTono ?? detalle.producto?.tono)?.trim();
+                      const tono = rawTono && rawTono !== 'NO_APLICA' ? rawTono : null;
+                      const marcaNombre =
+                        (detalle.marcaNombre ?? detalle.producto?.marca?.nombre)?.trim() || null;
+
+                      return (
+                        <tr key={idx} style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
+                          <td style={{ padding: '0.65rem 0.25rem' }}>
+                            <div style={{ fontWeight: 600, color: 'var(--color-rosewood-deep)', textDecoration: isAnulada ? 'line-through' : 'none' }}>
+                              {detalle.productoNombre || detalle.producto?.nombre || 'Producto cosmético'}
+                              {tono && (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--color-plum)', marginLeft: '0.35rem', fontWeight: 600 }}>
+                                  (Tono {tono})
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </td>
-                        <td style={{ padding: '0.65rem 0.25rem', textAlign: 'center', fontWeight: 600 }}>
-                          {detalle.cantidad}
-                        </td>
-                        <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right' }} className="tabular-numbers">
-                          {formatCOP(detalle.precioUnitario ?? detalle.producto?.precio ?? 0)}
-                        </td>
-                        <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right', fontWeight: 600 }} className="tabular-numbers">
-                          {formatCOP(detalle.subtotal)}
-                        </td>
-                      </tr>
-                    ))
+                            {marcaNombre && (
+                              <div style={{ fontSize: '0.725rem', color: 'var(--color-text-subtle)' }}>
+                                Marca: {marcaNombre}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.65rem 0.25rem', textAlign: 'center', fontWeight: 600 }}>
+                            {detalle.cantidad}
+                          </td>
+                          <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right' }} className="tabular-numbers">
+                            {formatCOP(detalle.precioUnitario ?? detalle.producto?.precio ?? 0)}
+                          </td>
+                          <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right', fontWeight: 600 }} className="tabular-numbers">
+                            {formatCOP(detalle.subtotal)}
+                          </td>
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
                       <td colSpan={4} style={{ padding: '1rem', textAlign: 'center', color: 'var(--color-text-muted)' }}>
@@ -651,7 +659,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                         )}
                       </div>
                       <span style={{ color: 'var(--color-text-subtle)', fontSize: '0.72rem' }}>
-                        {abono.fecha || 'Reciente'}
+                        {abono.fecha ? formatFechaParts(abono.fecha).fullLabel : 'Reciente'}
                       </span>
                     </div>
                   ))}
