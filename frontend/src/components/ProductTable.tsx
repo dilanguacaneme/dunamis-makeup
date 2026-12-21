@@ -1,6 +1,8 @@
 import React from 'react';
 import { Edit2, Trash2, AlertCircle, CheckCircle, Minus, Plus, RotateCcw } from 'lucide-react';
-import type { Producto, Categoria, CategoriaProducto } from '../types';
+import type { Producto } from '../types';
+import { formatCOP } from '../utils/formatters';
+import { CategoryBadge } from './CategoryBadge';
 
 interface ProductTableProps {
   products: Producto[];
@@ -21,24 +23,6 @@ export const ProductTable: React.FC<ProductTableProps> = ({
   isAdmin = true,
   onReactivate,
 }) => {
-  const formatCOP = (val: number) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
-  const getCategoryBadge = (cat: Categoria | CategoriaProducto) => {
-    const name = typeof cat === 'object' && cat !== null ? cat.nombre : String(cat || '');
-    const normalized = name.toUpperCase().trim();
-    if (normalized.includes('ROSTRO')) return <span className="badge-category badge-rostro">{name}</span>;
-    if (normalized.includes('CEJAS')) return <span className="badge-category badge-cejas">{name}</span>;
-    if (normalized.includes('LABIOS')) return <span className="badge-category badge-labios">{name}</span>;
-    if (normalized.includes('OJOS')) return <span className="badge-category badge-ojos">{name}</span>;
-    return <span className="badge-category badge-generic">{name}</span>;
-  };
-
   return (
     <div className="table-responsive-wrapper">
       <table className="inventory-table">
@@ -119,7 +103,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                 </td>
 
                 {/* Category */}
-                <td>{getCategoryBadge(product.categoria)}</td>
+                <td><CategoryBadge category={product.categoria} /></td>
 
                 {/* Stock - Units only, no ratios, marks zero as Agotado */}
                 <td>
@@ -136,7 +120,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                     </span>
 
                     {isAgotado ? (
-                      <span className="badge-stock badge-stock-critical" title="Existencias en cero (GET /producto/acabarse)">
+                      <span className="badge-stock badge-stock-critical" title="Existencias en cero">
                         <AlertCircle size={11} />
                         <span>Agotado</span>
                       </span>
@@ -198,6 +182,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                             disabled={product.cantidad <= 0 || isUpdating}
                             onClick={() => onQuickAdjustStock(product.id, Math.max(0, product.cantidad - 1))}
                             title="Restar 1 unidad (no permite valores negativos)"
+                            aria-label={`Disminuir existencias de ${product.nombre}`}
                           >
                             <Minus size={12} />
                           </button>
@@ -210,6 +195,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                             disabled={isUpdating}
                             onClick={() => onQuickAdjustStock(product.id, product.cantidad + 1)}
                             title="Sumar 1 unidad"
+                            aria-label={`Aumentar existencias de ${product.nombre}`}
                           >
                             <Plus size={12} />
                           </button>
@@ -222,6 +208,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                         className="btn-ghost"
                         onClick={() => onEdit(product)}
                         title="Modificar producto"
+                        aria-label={`Editar ${product.nombre}`}
                         style={{ padding: '0.35rem' }}
                       >
                         <Edit2 size={15} />
@@ -234,6 +221,7 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                           className="btn-ghost"
                           onClick={() => onDelete(product)}
                           title="Eliminar o desactivar producto"
+                          aria-label={`Eliminar o desactivar ${product.nombre}`}
                           style={{ padding: '0.35rem', color: 'var(--color-crimson)' }}
                         >
                           <Trash2 size={15} />

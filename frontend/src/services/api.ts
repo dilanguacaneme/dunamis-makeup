@@ -15,6 +15,7 @@ import { demoStore, DEMO_ADMIN_USER } from './demoData';
 const BASE_URL = ''; // Relative path leverages Vite dev server proxy or same-origin deployment
 
 function getXsrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
   const match = document.cookie.match(/(^|;)\s*XSRF-TOKEN\s*=\s*([^;]+)/);
   return match ? decodeURIComponent(match[2]) : null;
 }
@@ -31,14 +32,152 @@ export class ApiError extends Error {
   }
 }
 
+interface BuildHeadersOptions {
+  json?: boolean;
+  includeCsrf?: boolean;
+}
+
+function buildHeaders({ json = false, includeCsrf = false }: BuildHeadersOptions = {}): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+
+  if (json) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (includeCsrf) {
+    const token = getXsrfToken();
+    if (token) {
+      headers['X-XSRF-TOKEN'] = token;
+    }
+  }
+
+  return headers;
+}
+
+async function parseErrorMessage(
+  res: Response,
+  fallbackMessage: string,
+  mode: 'json' | 'text' = 'text'
+): Promise<string> {
+  if (mode === 'json') {
+    try {
+      const errJson = await res.json();
+      if (errJson?.message) {
+        return errJson.message;
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    return fallbackMessage;
+  }
+
+  let errorText = await res.text();
+  try {
+    const parsed = JSON.parse(errorText);
+    if (parsed?.message) {
+      errorText = parsed.message;
+    }
+  } catch {
+    // ignore non-JSON responses
+  }
+  return errorText || fallbackMessage;
+}
+
+function fetchResource(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${BASE_URL}${path}`, {
+    credentials: 'include',
+    ...init,
+  });
+}
+
+interface RequestJsonOptions<T> {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  json?: boolean;
+  requiresCsrf?: boolean;
+  errorMessage: string | ((status: number) => string);
+  errorParseMode?: 'json' | 'text';
+  skipErrorBody?: boolean;
+  validateJsonContentType?: boolean;
+  emptyStatus?: {
+    status: number;
+    value: T;
+  };
+}
+
+async function requestJson<T>(path: string, options: RequestJsonOptions<T>): Promise<T> {
+  const {
+    method = 'GET',
+    body,
+    json = body !== undefined,
+    requiresCsrf = false,
+    errorMessage,
+    errorParseMode = 'text',
+    skipErrorBody = false,
+    validateJsonContentType = false,
+    emptyStatus,
+  } = options;
+
+  if (requiresCsrf) {
+    await inventoryApi.ensureCsrf();
+  }
+
+  const headers = buildHeaders({
+    json,
+    includeCsrf: requiresCsrf || method !== 'GET',
+  });
+
+  const res = await fetchResource(path, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+
+  if (emptyStatus && res.status === emptyStatus.status) {
+    return emptyStatus.value;
+  }
+
+  if (!res.ok) {
+    const fallback = typeof errorMessage === 'function' ? errorMessage(res.status) : errorMessage;
+    const message = skipErrorBody
+      ? fallback
+      : await parseErrorMessage(res, fallback, errorParseMode);
+    throw new ApiError(message, res.status);
+  }
+
+  if (validateJsonContentType) {
+    const contentType = res.headers.get('content-type');
+    if (contentType && !contentType.includes('application/json')) {
+      throw new ApiError(
+        'El servidor devolvió una respuesta no válida (HTML en lugar de JSON). Verifique el proxy del backend.',
+        res.status
+      );
+    }
+  }
+
+  return await res.json();
+}
+
+function buildCategoryPayloadFields(input: Partial<ProductoInput>): Record<string, unknown> {
+  if (input.categoriaId !== undefined) {
+    return { categoriaId: input.categoriaId };
+  }
+  if (input.categoria !== undefined) {
+    if (typeof input.categoria === 'object' && input.categoria?.id) {
+      return { categoriaId: input.categoria.id };
+    }
+    return { categoria: input.categoria };
+  }
+  return {};
+}
+
 export const inventoryApi = {
   // CSRF handshake
   async ensureCsrf(): Promise<boolean> {
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/csrf`, {
-        method: 'GET',
-        credentials: 'include',
-      });
+      const res = await fetchResource('/api/auth/csrf', { method: 'GET' });
       return res.ok;
     } catch (err) {
       console.warn('Backend CSRF check failed:', err);
@@ -53,19 +192,12 @@ export const inventoryApi = {
     }
 
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/me`, {
+      const res = await fetchResource('/api/auth/me', {
         method: 'GET',
-        credentials: 'include',
-        headers: {
-          Accept: 'application/json',
-        },
+        headers: buildHeaders(),
       });
 
-      if (res.status === 401 || res.status === 403) {
-        return null;
-      }
-
-      if (!res.ok) {
+      if (res.status === 401 || res.status === 403 || !res.ok) {
         return null;
       }
 
@@ -90,39 +222,18 @@ export const inventoryApi = {
       return DEMO_ADMIN_USER;
     }
 
-    // Refresh CSRF first
     await this.ensureCsrf();
-    const token = getXsrfToken();
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
 
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/login`, {
+      await requestJson('/api/auth/login', {
         method: 'POST',
-        credentials: 'include',
-        headers,
-        body: JSON.stringify({
+        body: {
           username: username.trim(),
           password,
-        }),
+        },
+        errorParseMode: 'json',
+        errorMessage: 'Usuario o contraseña incorrectos. Verifique sus credenciales de acceso.',
       });
-
-      if (!res.ok) {
-        let errorMsg = 'Usuario o contraseña incorrectos. Verifique sus credenciales de acceso.';
-        try {
-          const errJson = await res.json();
-          if (errJson.message) errorMsg = errJson.message;
-        } catch {
-          // ignore
-        }
-        throw new ApiError(errorMsg, res.status);
-      }
 
       // Refresh CSRF after login
       await this.ensureCsrf();
@@ -148,19 +259,11 @@ export const inventoryApi = {
     if (isDemo) return;
 
     await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
 
     try {
-      await fetch(`${BASE_URL}/api/auth/logout`, {
+      await fetchResource('/api/auth/logout', {
         method: 'POST',
-        credentials: 'include',
-        headers,
+        headers: buildHeaders({ includeCsrf: true }),
       });
     } catch (e) {
       console.warn('Logout network error:', e);
@@ -174,28 +277,10 @@ export const inventoryApi = {
     }
 
     const query = incluirInactivos ? '?incluirInactivos=true' : '';
-    const res = await fetch(`${BASE_URL}/producto/obtener-productos${query}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    return requestJson<Producto[]>(`/producto/obtener-productos${query}`, {
+      emptyStatus: { status: 204, value: [] },
+      errorMessage: (status) => `Error al consultar productos (${status})`,
     });
-
-    if (res.status === 204) {
-      return [];
-    }
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al consultar productos (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   // Products: Total inventory valuation
@@ -204,21 +289,12 @@ export const inventoryApi = {
       return demoStore.getTotalInventory();
     }
 
-    const res = await fetch(`${BASE_URL}/producto/total-inventario`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    const data = await requestJson<unknown>('/producto/total-inventario', {
+      emptyStatus: { status: 404, value: 0 },
+      skipErrorBody: true,
+      errorMessage: (status) => `Error al obtener total de inventario (${status})`,
     });
 
-    if (res.status === 404) {
-      return 0;
-    }
-
-    if (!res.ok) {
-      throw new ApiError(`Error al obtener total de inventario (${res.status})`, res.status);
-    }
-
-    const data = await res.json();
     return typeof data === 'number' ? data : 0;
   },
 
@@ -229,24 +305,9 @@ export const inventoryApi = {
     }
 
     const query = umbral !== undefined ? `?umbral=${umbral}` : '';
-    const res = await fetch(`${BASE_URL}/producto/acabarse${query}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    return requestJson<Producto[]>(`/producto/acabarse${query}`, {
+      errorMessage: (status) => `Error al consultar productos agotados (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al consultar productos agotados (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   // Products: Create
@@ -255,59 +316,21 @@ export const inventoryApi = {
       return demoStore.createProduct(input);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const bodyPayload: any = {
+    const bodyPayload: Record<string, unknown> = {
       nombre: input.nombre.trim(),
       precio: Number(input.precio),
       cantidad: Math.max(0, Number(input.cantidad)),
+      ...buildCategoryPayloadFields(input),
+      ...(input.marca?.id ? { marcaId: input.marca.id } : {}),
+      ...(input.tono !== undefined ? { tono: input.tono } : {}),
     };
 
-    if (input.categoriaId !== undefined) {
-      bodyPayload.categoriaId = input.categoriaId;
-    } else if (input.categoria !== undefined) {
-      if (typeof input.categoria === 'object' && input.categoria?.id) {
-        bodyPayload.categoriaId = input.categoria.id;
-      } else {
-        bodyPayload.categoria = input.categoria;
-      }
-    }
-
-    if (input.marca?.id) {
-      bodyPayload.marcaId = input.marca.id;
-    }
-
-    if (input.tono !== undefined) {
-      bodyPayload.tono = input.tono;
-    }
-
-    const res = await fetch(`${BASE_URL}/producto/crear`, {
+    return requestJson<Producto>('/producto/crear', {
       method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify(bodyPayload),
+      requiresCsrf: true,
+      body: bodyPayload,
+      errorMessage: (status) => `Error al crear producto (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al crear producto (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   // Products: Update
@@ -316,52 +339,22 @@ export const inventoryApi = {
       return demoStore.updateProduct(id, input);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+    const bodyPayload: Record<string, unknown> = {
+      ...(input.nombre !== undefined ? { nombre: input.nombre.trim() } : {}),
+      ...(input.precio !== undefined ? { precio: Number(input.precio) } : {}),
+      ...(input.cantidad !== undefined ? { cantidad: Math.max(0, Number(input.cantidad)) } : {}),
+      ...buildCategoryPayloadFields(input),
+      ...(input.marca?.id !== undefined ? { marcaId: input.marca.id } : {}),
+      ...(input.tono !== undefined ? { tono: input.tono } : {}),
+      ...(input.activo !== undefined ? { activo: input.activo } : {}),
     };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
 
-    const bodyPayload: any = {};
-    if (input.nombre !== undefined) bodyPayload.nombre = input.nombre.trim();
-    if (input.precio !== undefined) bodyPayload.precio = Number(input.precio);
-    if (input.cantidad !== undefined) bodyPayload.cantidad = Math.max(0, Number(input.cantidad));
-    if (input.categoriaId !== undefined) {
-      bodyPayload.categoriaId = input.categoriaId;
-    } else if (input.categoria !== undefined) {
-      if (typeof input.categoria === 'object' && input.categoria?.id) {
-        bodyPayload.categoriaId = input.categoria.id;
-      } else {
-        bodyPayload.categoria = input.categoria;
-      }
-    }
-    if (input.marca?.id !== undefined) bodyPayload.marcaId = input.marca.id;
-    if (input.tono !== undefined) bodyPayload.tono = input.tono;
-    if (input.activo !== undefined) bodyPayload.activo = input.activo;
-
-    const res = await fetch(`${BASE_URL}/producto/actualizar/${id}`, {
+    return requestJson<Producto>(`/producto/actualizar/${id}`, {
       method: 'PATCH',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify(bodyPayload),
+      requiresCsrf: true,
+      body: bodyPayload,
+      errorMessage: (status) => `Error al actualizar producto (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al actualizar producto (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   // Products: Delete
@@ -370,65 +363,25 @@ export const inventoryApi = {
       return demoStore.deleteProduct(id);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const res = await fetch(`${BASE_URL}/producto/borrar-producto-por-id/${id}`, {
+    return requestJson<Producto>(`/producto/borrar-producto-por-id/${id}`, {
       method: 'DELETE',
-      credentials: 'include',
-      headers,
+      json: false,
+      requiresCsrf: true,
+      errorMessage: (status) => `Error al eliminar producto (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al eliminar producto (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
-    // --- BRANDS API ---
+  // --- BRANDS API ---
   async getBrands(isDemo: boolean, incluirInactivas = false): Promise<Marca[]> {
     if (isDemo) {
       return demoStore.getBrands(incluirInactivas);
     }
 
     const query = incluirInactivas ? '?incluirInactivas=true' : '';
-    const res = await fetch(`${BASE_URL}/marcas${query}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    return requestJson<Marca[]>(`/marcas${query}`, {
+      validateJsonContentType: true,
+      errorMessage: (status) => `Error al consultar marcas (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al consultar marcas (${res.status})`, res.status);
-    }
-
-    const contentType = res.headers.get('content-type');
-    if (contentType && !contentType.includes('application/json')) {
-      throw new ApiError('El servidor devolvió una respuesta no válida (HTML en lugar de JSON). Verifique el proxy del backend.', res.status);
-    }
-
-    return await res.json();
   },
 
   async createBrand(input: MarcaInput, isDemo: boolean): Promise<Marca> {
@@ -436,35 +389,12 @@ export const inventoryApi = {
       return demoStore.createBrand(input);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const res = await fetch(`${BASE_URL}/marcas`, {
+    return requestJson<Marca>('/marcas', {
       method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify({ nombre: input.nombre.trim() }),
+      requiresCsrf: true,
+      body: { nombre: input.nombre.trim() },
+      errorMessage: (status) => `Error al crear marca (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al crear marca (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   async updateBrand(id: number, input: Partial<MarcaInput>, isDemo: boolean): Promise<Marca> {
@@ -472,35 +402,12 @@ export const inventoryApi = {
       return demoStore.updateBrand(id, input);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const res = await fetch(`${BASE_URL}/marcas/${id}`, {
+    return requestJson<Marca>(`/marcas/${id}`, {
       method: 'PATCH',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify(input),
+      requiresCsrf: true,
+      body: input,
+      errorMessage: (status) => `Error al actualizar marca (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al actualizar marca (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   // --- CATEGORIES API ---
@@ -510,29 +417,10 @@ export const inventoryApi = {
     }
 
     const query = incluirInactivas ? '?incluirInactivas=true' : '';
-    const res = await fetch(`${BASE_URL}/categorias${query}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    return requestJson<Categoria[]>(`/categorias${query}`, {
+      validateJsonContentType: true,
+      errorMessage: (status) => `Error al consultar categorías (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al consultar categorías (${res.status})`, res.status);
-    }
-
-    const contentType = res.headers.get('content-type');
-    if (contentType && !contentType.includes('application/json')) {
-      throw new ApiError('El servidor devolvió una respuesta no válida (HTML en lugar de JSON). Verifique el proxy del backend.', res.status);
-    }
-
-    return await res.json();
   },
 
   async createCategory(input: CategoriaInput, isDemo: boolean): Promise<Categoria> {
@@ -540,35 +428,12 @@ export const inventoryApi = {
       return demoStore.createCategory(input);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const res = await fetch(`${BASE_URL}/categorias`, {
+    return requestJson<Categoria>('/categorias', {
       method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify({ nombre: input.nombre.trim() }),
+      requiresCsrf: true,
+      body: { nombre: input.nombre.trim() },
+      errorMessage: (status) => `Error al crear categoría (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al crear categoría (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   async updateCategory(id: number, input: Partial<CategoriaInput>, isDemo: boolean): Promise<Categoria> {
@@ -576,35 +441,12 @@ export const inventoryApi = {
       return demoStore.updateCategory(id, input);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const res = await fetch(`${BASE_URL}/categorias/${id}`, {
+    return requestJson<Categoria>(`/categorias/${id}`, {
       method: 'PATCH',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify(input),
+      requiresCsrf: true,
+      body: input,
+      errorMessage: (status) => `Error al actualizar categoría (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al actualizar categoría (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   // --- INVOICES API ---
@@ -613,17 +455,10 @@ export const inventoryApi = {
       return demoStore.getInvoices(userRole, username);
     }
 
-    const res = await fetch(`${BASE_URL}/factura/obtener-facturas`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    return requestJson<Factura[]>('/factura/obtener-facturas', {
+      skipErrorBody: true,
+      errorMessage: (status) => `Error al consultar facturas (${status})`,
     });
-
-    if (!res.ok) {
-      throw new ApiError(`Error al consultar facturas (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   async getInvoiceById(id: number, isDemo: boolean, userRole?: string, username?: string): Promise<Factura> {
@@ -631,17 +466,10 @@ export const inventoryApi = {
       return demoStore.getInvoiceById(id, userRole, username);
     }
 
-    const res = await fetch(`${BASE_URL}/factura/obtener-factura-por-id/${id}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    return requestJson<Factura>(`/factura/obtener-factura-por-id/${id}`, {
+      skipErrorBody: true,
+      errorMessage: (status) => `Error al consultar factura #${id} (${status})`,
     });
-
-    if (!res.ok) {
-      throw new ApiError(`Error al consultar factura #${id} (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   async createInvoice(input: FacturaInput, isDemo: boolean, currentUser?: Usuario | null): Promise<Factura> {
@@ -649,20 +477,10 @@ export const inventoryApi = {
       return demoStore.createInvoice(input, currentUser);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
     // Map input to match CrearFacturaRequest DTO
     const estadoPagoNormalizado =
       input.estadoPago === 'PARCIAL' ? 'ABONO_PARCIAL' : input.estadoPago;
-    const bodyPayload: any = {
+    const bodyPayload: Record<string, unknown> = {
       cliente: input.cliente.trim(),
       detalles: input.detalles.map((d) => ({
         productoId: d.producto.id,
@@ -672,30 +490,15 @@ export const inventoryApi = {
       valorAbonado: input.valorAbonado,
       medioPagoInicial: input.medioPagoInicial || 'EFECTIVO',
       notasPago: input.notasPago || null,
+      ...(input.telefonoCliente ? { telefonoCliente: input.telefonoCliente.trim() } : {}),
     };
-    if (input.telefonoCliente) {
-      bodyPayload.telefonoCliente = input.telefonoCliente.trim();
-    }
 
-    const res = await fetch(`${BASE_URL}/factura/crear`, {
+    return requestJson<Factura>('/factura/crear', {
       method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify(bodyPayload),
+      requiresCsrf: true,
+      body: bodyPayload,
+      errorMessage: (status) => `Error al registrar factura (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al registrar factura (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   async recordInvoicePayment(
@@ -710,48 +513,22 @@ export const inventoryApi = {
       return demoStore.updateInvoicePayment(id, additionalPayment, medioPago, notas, currentUser);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const res = await fetch(`${BASE_URL}/factura/${id}/abonos`, {
+    await requestJson(`/factura/${id}/abonos`, {
       method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify({
+      requiresCsrf: true,
+      body: {
         monto: additionalPayment,
         medioPago,
         notas: notas || null,
-      }),
+      },
+      errorMessage: (status) => `Error al registrar abono (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al registrar abono (${res.status})`, res.status);
-    }
 
     // Recuperar la factura actualizada
-    const updatedRes = await fetch(`${BASE_URL}/factura/obtener-factura-por-id/${id}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    return requestJson<Factura>(`/factura/obtener-factura-por-id/${id}`, {
+      skipErrorBody: true,
+      errorMessage: 'Error al recuperar factura actualizada tras registrar abono',
     });
-    if (updatedRes.ok) {
-      return await updatedRes.json();
-    }
-    throw new ApiError('Error al recuperar factura actualizada tras registrar abono', updatedRes.status);
   },
 
   async cancelInvoice(
@@ -764,44 +541,18 @@ export const inventoryApi = {
       return demoStore.cancelInvoice(id, motivo, currentUser);
     }
 
-    await this.ensureCsrf();
-    const token = getXsrfToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (token) {
-      headers['X-XSRF-TOKEN'] = token;
-    }
-
-    const res = await fetch(`${BASE_URL}/factura/${id}/anular`, {
+    return requestJson<Factura>(`/factura/${id}/anular`, {
       method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify({ motivo: motivo || null }),
+      requiresCsrf: true,
+      body: { motivo: motivo || null },
+      errorMessage: (status) => `Error al anular factura (${status})`,
     });
-
-    if (!res.ok) {
-      let errorText = await res.text();
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.message) errorText = parsed.message;
-      } catch {
-        // ignore
-      }
-      throw new ApiError(errorText || `Error al anular factura (${res.status})`, res.status);
-    }
-
-    return await res.json();
   },
 
   // Diagnostic helper to test backend connectivity
   async checkBackendHealth(): Promise<{ online: boolean; message: string }> {
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/csrf`, {
-        method: 'GET',
-        credentials: 'include',
-      });
+      const res = await fetchResource('/api/auth/csrf', { method: 'GET' });
       if (res.ok) {
         return { online: true, message: 'Servidor en línea' };
       }

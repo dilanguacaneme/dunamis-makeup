@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X, AlertTriangle, PackagePlus, CheckCircle2 } from 'lucide-react';
-import type { Producto, Categoria, CategoriaProducto } from '../types';
+import type { Producto } from '../types';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { CategoryBadge } from './CategoryBadge';
 
 interface LowStockDrawerProps {
   isOpen: boolean;
@@ -18,18 +20,15 @@ export const LowStockDrawer: React.FC<LowStockDrawerProps> = ({
   isAdmin = true,
 }) => {
   const [customQtyMap, setCustomQtyMap] = useState<Record<number, number>>({});
+  const drawerRef = useRef<HTMLElement>(null);
+
+  useAccessibleModal({
+    isOpen,
+    onClose,
+    containerRef: drawerRef,
+  });
 
   if (!isOpen) return null;
-
-  const getCategoryBadge = (cat: Categoria | CategoriaProducto) => {
-    const name = typeof cat === 'object' && cat !== null ? cat.nombre : String(cat || '');
-    const normalized = name.toUpperCase().trim();
-    if (normalized.includes('ROSTRO')) return <span className="badge-category badge-rostro">{name}</span>;
-    if (normalized.includes('CEJAS')) return <span className="badge-category badge-cejas">{name}</span>;
-    if (normalized.includes('LABIOS')) return <span className="badge-category badge-labios">{name}</span>;
-    if (normalized.includes('OJOS')) return <span className="badge-category badge-ojos">{name}</span>;
-    return <span className="badge-category badge-generic">{name}</span>;
-  };
 
   const handleCustomRestock = (product: Producto) => {
     const qty = customQtyMap[product.id] || 10;
@@ -42,9 +41,13 @@ export const LowStockDrawer: React.FC<LowStockDrawerProps> = ({
   return (
     <div className="drawer-backdrop" onClick={onClose}>
       <aside
+        ref={drawerRef}
         className="drawer-panel"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
         aria-label="Panel de productos agotados"
+        tabIndex={-1}
       >
         {/* Drawer Header */}
         <div
@@ -85,7 +88,7 @@ export const LowStockDrawer: React.FC<LowStockDrawerProps> = ({
                 Productos Agotados
               </h2>
               <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                Referencias con 0 unidades en inventario (GET /producto/acabarse)
+                Referencias sin existencias disponibles en inventario
               </span>
             </div>
           </div>
@@ -94,7 +97,7 @@ export const LowStockDrawer: React.FC<LowStockDrawerProps> = ({
             type="button"
             className="btn-ghost"
             onClick={onClose}
-            aria-label="Cerrar panel"
+            aria-label="Cerrar panel de productos agotados"
             style={{ padding: '0.4rem' }}
           >
             <X size={18} />
@@ -152,7 +155,7 @@ export const LowStockDrawer: React.FC<LowStockDrawerProps> = ({
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.5rem' }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.25rem' }}>
-                        {getCategoryBadge(p.categoria)}
+                        <CategoryBadge category={p.categoria} />
                         {p.marca && (
                           <span
                             style={{
@@ -245,6 +248,7 @@ export const LowStockDrawer: React.FC<LowStockDrawerProps> = ({
                               [p.id]: Math.max(1, Number(e.target.value)),
                             }))
                           }
+                          aria-label={`Cantidad personalizada para ${p.nombre}`}
                           className="form-input"
                           style={{ width: '4.5rem', padding: '0.25rem 0.45rem', fontSize: '0.8rem' }}
                           title="Cantidad personalizada a reabastecer"

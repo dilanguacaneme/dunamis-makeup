@@ -1,14 +1,9 @@
 import { jsPDF } from 'jspdf';
 import type { Factura } from '../types';
 import { formatFechaParts } from '../utils/dateFormat';
+import { formatCOP } from '../utils/formatters';
 
-export const formatCOP = (val: number): string => {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-  }).format(val);
-};
+export { formatCOP } from '../utils/formatters';
 
 export const downloadInvoicePDF = (invoice: Factura): void => {
   const doc = new jsPDF({

@@ -81,7 +81,7 @@ export const DesktopTopBar: React.FC<DesktopTopBarProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--color-text-subtle)', fontWeight: 500 }}>Dunamis</span>
               <span style={{ fontSize: '0.7rem', color: 'var(--color-border)' }}>/</span>
-              <h2 className="desktop-topbar-title">{current.title}</h2>
+              <h1 className="desktop-topbar-title">{current.title}</h1>
             </div>
             <p className="desktop-topbar-subtitle">{current.subtitle}</p>
           </div>

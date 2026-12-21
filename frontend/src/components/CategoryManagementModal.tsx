@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X, Layers, Plus, Edit2, Check, Ban, AlertCircle } from 'lucide-react';
 import type { Categoria, CategoriaInput } from '../types';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface CategoryManagementModalProps {
   isOpen: boolean;
@@ -22,15 +24,13 @@ export const CategoryManagementModal: React.FC<CategoryManagementModalProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <CategoryManagementModalContent
-        categories={categories}
-        onClose={onClose}
-        onCreateCategory={onCreateCategory}
-        onUpdateCategory={onUpdateCategory}
-        onRefreshCategories={onRefreshCategories}
-      />
-    </div>
+    <CategoryManagementModalContent
+      categories={categories}
+      onClose={onClose}
+      onCreateCategory={onCreateCategory}
+      onUpdateCategory={onUpdateCategory}
+      onRefreshCategories={onRefreshCategories}
+    />
   );
 };
 
@@ -55,6 +55,15 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
   const [filterMode, setFilterMode] = useState<'activas' | 'todas'>('activas');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingDeactivate, setPendingDeactivate] = useState<Categoria | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleModal({
+    isOpen: true,
+    onClose,
+    disabled: isSubmitting || !!pendingDeactivate,
+    containerRef: modalRef,
+  });
 
   const handleFilterChange = async (mode: 'activas' | 'todas') => {
     setFilterMode(mode);
@@ -112,18 +121,23 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
     }
   };
 
-  const handleDeactivate = async (category: Categoria) => {
+  const handleDeactivate = (category: Categoria) => {
     setError(null);
-    if (!window.confirm(`¿Estás segura de desactivar la categoría "${category.nombre}"? Los productos existentes mantendrán su historial pero no podrá seleccionarse para nuevos registros.`)) {
-      return;
-    }
+    setPendingDeactivate(category);
+  };
+
+  const handleConfirmDeactivate = async () => {
+    if (!pendingDeactivate) return;
+    setError(null);
 
     try {
       setIsSubmitting(true);
-      await onUpdateCategory(category.id, { activa: false });
+      await onUpdateCategory(pendingDeactivate.id, { activa: false });
       await onRefreshCategories(filterMode === 'todas');
+      setPendingDeactivate(null);
     } catch (err: any) {
       setError(err.message || 'Error al desactivar la categoría.');
+      setPendingDeactivate(null);
     } finally {
       setIsSubmitting(false);
     }
@@ -143,14 +157,23 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
   };
 
   return (
-    <div
-      className="modal-content"
-      onClick={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="category-management-title"
-      style={{ maxWidth: '580px' }}
-    >
+    <>
+      <div
+        className="modal-backdrop"
+        onClick={() => {
+          if (!isSubmitting && !pendingDeactivate) onClose();
+        }}
+      >
+        <div
+          ref={modalRef}
+          className="modal-content"
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="category-management-title"
+          tabIndex={-1}
+          style={{ maxWidth: '580px' }}
+        >
       {/* Header */}
       <div
         style={{
@@ -190,11 +213,18 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
               Gestión de Categorías
             </h2>
             <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-              Superficie para administración de zonas y categorías (POST /categorias · PATCH /categorias/&#123;id&#125;)
+              Superficie para administración de zonas y categorías del catálogo
             </span>
           </div>
         </div>
-        <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '0.4rem' }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={onClose}
+          disabled={isSubmitting}
+          aria-label="Cerrar gestión de categorías"
+          style={{ padding: '0.4rem' }}
+        >
           <X size={18} />
         </button>
       </div>
@@ -211,8 +241,10 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
         {/* Formulario de Creación Rápida */}
         <form onSubmit={handleCreateCategory} style={{ display: 'flex', gap: '0.5rem' }}>
           <input
+            id="category-name-input"
             type="text"
             className="form-input"
+            aria-label="Nueva categoría cosmética"
             placeholder="Nueva categoría (ej: Brochas, Skincare, Uñas...)"
             value={newCategoryName}
             onChange={(e) => setNewCategoryName(e.target.value)}
@@ -308,6 +340,7 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
                         <input
                           type="text"
                           className="form-input"
+                          aria-label={`Nuevo nombre para ${cat.nombre}`}
                           value={editingCategoryName}
                           onChange={(e) => setEditingCategoryName(e.target.value)}
                           disabled={isSubmitting}
@@ -319,6 +352,7 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
                               e.preventDefault();
                               void handleSaveRename(cat.id);
                             } else if (e.key === 'Escape') {
+                              e.stopPropagation();
                               setEditingCategoryId(null);
                             }
                           }}
@@ -328,6 +362,7 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
                           className="btn btn-primary"
                           onClick={() => handleSaveRename(cat.id)}
                           disabled={isSubmitting}
+                          aria-label={`Guardar nombre de ${cat.nombre}`}
                           style={{ padding: '0.25rem 0.6rem' }}
                           title="Guardar nombre"
                         >
@@ -338,6 +373,7 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
                           className="btn-ghost"
                           onClick={() => setEditingCategoryId(null)}
                           disabled={isSubmitting}
+                          aria-label="Cancelar edición de categoría"
                           style={{ padding: '0.25rem 0.4rem' }}
                           title="Cancelar"
                         >
@@ -422,11 +458,28 @@ const CategoryManagementModalContent: React.FC<CategoryManagementModalContentPro
             justifyContent: 'flex-end',
           }}
         >
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>
             Cerrar
           </button>
         </div>
       </div>
-    </div>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        isOpen={pendingDeactivate !== null}
+        title="Desactivar Categoría"
+        message={`¿Estás segura de desactivar la categoría "${pendingDeactivate?.nombre ?? ''}"?`}
+        detail="Los productos existentes mantendrán su historial, pero no podrá seleccionarse para nuevos registros."
+        confirmLabel="Sí, desactivar"
+        cancelLabel="Cancelar"
+        variant="warning"
+        isProcessing={isSubmitting}
+        onConfirm={handleConfirmDeactivate}
+        onCancel={() => {
+          if (!isSubmitting) setPendingDeactivate(null);
+        }}
+      />
+    </>
   );
 };

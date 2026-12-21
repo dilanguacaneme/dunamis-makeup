@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Layers, Plus, Edit2, Check, Ban, AlertCircle, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import type { Categoria, CategoriaInput } from '../types';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface CategoryManagementViewProps {
   categories: Categoria[];
@@ -24,6 +25,7 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [categoryToDeactivate, setCategoryToDeactivate] = useState<Categoria | null>(null);
 
   const handleFilterChange = async (mode: 'activas' | 'todas') => {
     setFilterMode(mode);
@@ -84,18 +86,22 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
     }
   };
 
-  const handleDeactivate = async (category: Categoria) => {
+  const handleDeactivate = (category: Categoria) => {
     setError(null);
-    if (!window.confirm(`¿Estás segura de desactivar la categoría "${category.nombre}" del catálogo activo? Los productos existentes mantendrán su historial pero no podrá seleccionarse para nuevos registros.`)) {
-      return;
-    }
+    setCategoryToDeactivate(category);
+  };
 
+  const handleConfirmDeactivate = async () => {
+    if (!categoryToDeactivate) return;
+    setError(null);
     try {
       setIsSubmitting(true);
-      await onUpdateCategory(category.id, { activa: false });
+      await onUpdateCategory(categoryToDeactivate.id, { activa: false });
+      setCategoryToDeactivate(null);
       await onRefreshCategories(filterMode === 'todas');
     } catch (err: any) {
       setError(err.message || 'Error al desactivar la categoría.');
+      setCategoryToDeactivate(null);
     } finally {
       setIsSubmitting(false);
     }
@@ -266,6 +272,7 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
             onClick={handleManualRefresh}
             disabled={isRefreshing}
             title="Actualizar catálogo de categorías"
+            aria-label="Actualizar catálogo de categorías"
             style={{ padding: '0.45rem', borderRadius: 'var(--radius-md)' }}
           >
             <RefreshCw
@@ -446,6 +453,7 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
                             className="form-input"
                             value={editingCategoryName}
                             onChange={(e) => setEditingCategoryName(e.target.value)}
+                            aria-label={`Nuevo nombre para la categoría ${cat.nombre}`}
                             disabled={isSubmitting}
                             maxLength={60}
                             autoFocus
@@ -466,6 +474,7 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
                             disabled={isSubmitting}
                             style={{ padding: '0.3rem 0.65rem' }}
                             title="Guardar nombre"
+                            aria-label={`Guardar nuevo nombre de la categoría ${cat.nombre}`}
                           >
                             <Check size={14} />
                           </button>
@@ -476,6 +485,7 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
                             disabled={isSubmitting}
                             style={{ padding: '0.3rem 0.45rem' }}
                             title="Cancelar"
+                            aria-label="Cancelar edición de categoría"
                           >
                             <X size={14} />
                           </button>
@@ -549,6 +559,19 @@ export const CategoryManagementView: React.FC<CategoryManagementViewProps> = ({
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={categoryToDeactivate !== null}
+        title="Desactivar categoría"
+        message={`¿Estás segura de desactivar la categoría "${categoryToDeactivate?.nombre ?? ''}" del catálogo activo?`}
+        detail="Los productos existentes mantendrán su historial, pero no podrá seleccionarse para nuevos registros mientras permanezca inactiva."
+        confirmLabel="Sí, desactivar categoría"
+        cancelLabel="Cancelar"
+        variant="warning"
+        isProcessing={isSubmitting}
+        onConfirm={handleConfirmDeactivate}
+        onCancel={() => setCategoryToDeactivate(null)}
+      />
     </div>
   );
 };

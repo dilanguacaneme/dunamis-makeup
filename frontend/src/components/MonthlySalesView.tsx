@@ -342,7 +342,8 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
             id="monthly-sales-picker"
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            className="input-select"
+            className="form-select"
+            aria-label="Seleccionar periodo mensual"
             style={{
               fontWeight: 700,
               color: 'var(--color-rosewood-deep)',
@@ -696,13 +697,16 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
               placeholder="Buscar cliente, N° o vendedora..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="input-field"
+              className="form-input"
+              aria-label="Buscar facturas del mes por cliente, número o vendedora"
               style={{ paddingLeft: '2.25rem', fontSize: '0.85rem', width: '100%' }}
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
+                title="Limpiar búsqueda"
+                aria-label="Limpiar búsqueda"
                 style={{
                   position: 'absolute',
                   right: '0.5rem',
@@ -723,7 +727,8 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
           <select
             value={paymentFilter}
             onChange={(e) => setPaymentFilter(e.target.value as FilterPaymentStatus)}
-            className="input-select"
+            className="form-select"
+            aria-label="Filtrar por estado de pago"
             style={{
               fontSize: '0.85rem',
               width: 'auto',
@@ -918,6 +923,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                           className="btn-ghost"
                           onClick={() => onViewInvoiceDetails(invoice.id)}
                           title="Ver detalle de factura"
+                          aria-label={`Ver detalle de la factura #${invoice.id}`}
                           style={{ padding: '0.35rem 0.5rem', fontSize: '0.78rem' }}
                         >
                           <Eye size={14} />
@@ -928,6 +934,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                           className="btn-ghost"
                           onClick={() => downloadInvoicePDF(invoice)}
                           title="Descargar factura en PDF"
+                          aria-label={`Descargar factura #${invoice.id} en PDF`}
                           style={{ padding: '0.35rem 0.5rem', fontSize: '0.78rem', color: 'var(--color-rosewood)' }}
                         >
                           <Download size={14} />
