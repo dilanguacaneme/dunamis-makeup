@@ -195,7 +195,7 @@ class ProductoServiceTest {
                     null
             );
 
-            when(productoRepository.findById(100L)).thenReturn(Optional.of(productoEjemplo));
+            when(productoRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(productoEjemplo));
             when(productoRepository.save(any(Producto.class))).thenAnswer(inv -> inv.getArgument(0));
 
             ProductoResponse response = productoService.actualizarProducto(100L, request);
@@ -214,7 +214,7 @@ class ProductoServiceTest {
                     null, null, null, (CategoriaProducto) null, null, false
             );
 
-            when(productoRepository.findById(100L)).thenReturn(Optional.of(productoEjemplo));
+            when(productoRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(productoEjemplo));
             when(productoRepository.save(any(Producto.class))).thenAnswer(inv -> inv.getArgument(0));
 
             ProductoResponse response = productoService.actualizarProducto(100L, request);
@@ -231,7 +231,7 @@ class ProductoServiceTest {
                     null, null, null, null, null, null, null, "4"
             );
 
-            when(productoRepository.findById(100L)).thenReturn(Optional.of(productoEjemplo));
+            when(productoRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(productoEjemplo));
             when(productoRepository.save(any(Producto.class))).thenAnswer(inv -> inv.getArgument(0));
 
             ProductoResponse response = productoService.actualizarProducto(100L, request);
@@ -254,7 +254,7 @@ class ProductoServiceTest {
                     "Nombre", null, null, (CategoriaProducto) null, null, null
             );
 
-            when(productoRepository.findById(999L)).thenReturn(Optional.empty());
+            when(productoRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
             assertThrows(ProductoNoEncontradoException.class,
                     () -> productoService.actualizarProducto(999L, request));
@@ -267,7 +267,7 @@ class ProductoServiceTest {
                     null, null, null, (CategoriaProducto) null, 2L, null
             );
 
-            when(productoRepository.findById(100L)).thenReturn(Optional.of(productoEjemplo));
+            when(productoRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(productoEjemplo));
             when(marcaRepository.findById(2L)).thenReturn(Optional.of(marcaInactiva));
 
             ReglaNegocioException ex = assertThrows(ReglaNegocioException.class,
@@ -284,7 +284,7 @@ class ProductoServiceTest {
         @Test
         @DisplayName("Debe realizar borrado lógico (activo=false) si el producto tiene facturas históricas")
         void testBorradoLogicoConFacturas() {
-            when(productoRepository.findById(100L)).thenReturn(Optional.of(productoEjemplo));
+            when(productoRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(productoEjemplo));
             when(detalleFacturaRepository.existsByProductoId(100L)).thenReturn(true);
             when(productoRepository.save(any(Producto.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -299,7 +299,7 @@ class ProductoServiceTest {
         @Test
         @DisplayName("Debe permitir borrado físico si el producto NO tiene facturas asociadas")
         void testBorradoFisicoSinFacturas() {
-            when(productoRepository.findById(100L)).thenReturn(Optional.of(productoEjemplo));
+            when(productoRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(productoEjemplo));
             when(detalleFacturaRepository.existsByProductoId(100L)).thenReturn(false);
 
             ProductoResponse response = productoService.borrarProductoPorId(100L);
@@ -311,7 +311,7 @@ class ProductoServiceTest {
         @Test
         @DisplayName("Debe lanzar ProductoNoEncontradoException si se intenta borrar un producto inexistente")
         void testBorradoInexistente() {
-            when(productoRepository.findById(999L)).thenReturn(Optional.empty());
+            when(productoRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
             assertThrows(ProductoNoEncontradoException.class,
                     () -> productoService.borrarProductoPorId(999L));
