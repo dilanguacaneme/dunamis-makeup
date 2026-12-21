@@ -54,9 +54,10 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
         if (!matchesClient && !matchesId && !matchesSeller) return false;
       }
 
-      // 2. Date filter
+      // 2. Date filter (soporta timestamps ISO con hora y fechas cortas históricas)
       if (dateFilter) {
-        if (inv.fecha !== dateFilter) return false;
+        const invDateOnly = (inv.fecha || '').slice(0, 10);
+        if (invDateOnly !== dateFilter) return false;
       }
 
       // 3. Payment status filter: Ocultar anuladas por defecto en vistas comerciales

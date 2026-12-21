@@ -11,7 +11,16 @@ import {
   Clock,
   AlertTriangle,
 } from 'lucide-react';
-import type { Producto, FacturaInput, EstadoPagoFactura } from '../types';
+import type { Producto, FacturaInput, EstadoPagoFactura, MedioPago } from '../types';
+
+const MEDIOS_PAGO_OPCIONES: ReadonlyArray<{ value: MedioPago; label: string }> = [
+  { value: 'EFECTIVO', label: 'Efectivo' },
+  { value: 'TRANSFERENCIA', label: 'Transferencia bancaria' },
+  { value: 'NEQUI', label: 'Nequi' },
+  { value: 'DAVIPLATA', label: 'Daviplata' },
+  { value: 'TARJETA', label: 'Tarjeta débito/crédito' },
+  { value: 'OTRO', label: 'Otro medio' },
+];
 
 interface QuickSaleModalProps {
   isOpen: boolean;
@@ -74,6 +83,8 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
   // Payment state
   const [estadoPago, setEstadoPago] = useState<EstadoPagoFactura>('PAGADA');
   const [abonoParcialMonto, setAbonoParcialMonto] = useState<number | ''>('');
+  const [medioPagoInicial, setMedioPagoInicial] = useState<MedioPago>('EFECTIVO');
+  const [notasPago, setNotasPago] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -106,8 +117,9 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
   };
 
   const handleUpdateItemQty = (index: number, qty: number) => {
+    const safeQty = Number.isFinite(qty) ? Math.max(1, qty) : 1;
     setItems((prev) =>
-      prev.map((item, i) => (i === index ? { ...item, cantidad: Math.max(1, qty) } : item))
+      prev.map((item, i) => (i === index ? { ...item, cantidad: safeQty } : item))
     );
   };
 
@@ -123,9 +135,9 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
       ? totalFactura
       : estadoPago === 'PENDIENTE'
       ? 0
-      : typeof abonoParcialMonto === 'number'
+      : typeof abonoParcialMonto === 'number' && Number.isFinite(abonoParcialMonto)
       ? abonoParcialMonto
-      : Math.round(totalFactura / 2);
+      : 0;
 
   const saldoPendienteCalculado = Math.max(0, totalFactura - valorAbonadoCalculado);
 
@@ -144,20 +156,33 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
       return;
     }
 
-    // Verify all items are valid and have sufficient stock
+    // Consolidate requested quantities per productoId before validating stock
+    const requestedQuantities = new Map<number, number>();
     for (const item of items) {
       const prod = products.find((p) => p.id === item.productId);
       if (!prod) {
         setError('Uno de los productos seleccionados no es válido.');
         return;
       }
-      if (item.cantidad <= 0) {
+      if (!Number.isFinite(item.cantidad) || item.cantidad <= 0) {
         setError(`La cantidad para "${prod.nombre}" debe ser mayor a cero.`);
         return;
       }
-      if (item.cantidad > prod.cantidad) {
+      requestedQuantities.set(
+        item.productId,
+        (requestedQuantities.get(item.productId) ?? 0) + item.cantidad
+      );
+    }
+
+    for (const [productId, totalRequested] of requestedQuantities.entries()) {
+      const prod = products.find((p) => p.id === productId);
+      if (!prod) {
+        setError('Uno de los productos seleccionados no es válido.');
+        return;
+      }
+      if (totalRequested > prod.cantidad) {
         setError(
-          `Stock insuficiente para "${prod.nombre}". Existencias actuales: ${prod.cantidad} uds.`
+          `Stock insuficiente para "${prod.nombre}". Solicitado: ${totalRequested} uds., existencias actuales: ${prod.cantidad} uds.`
         );
         return;
       }
@@ -165,7 +190,7 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
 
     // Validate partial payment amount if chosen
     if (estadoPago === 'PARCIAL' || estadoPago === 'ABONO_PARCIAL') {
-      if (valorAbonadoCalculado <= 0) {
+      if (abonoParcialMonto === '' || valorAbonadoCalculado <= 0) {
         setError('El valor abonado debe ser mayor a cero. Para ventas sin anticipo elige "Pendiente".');
         return;
       }
@@ -175,8 +200,15 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
       }
     }
 
+    const cleanNotasPago = notasPago.trim();
+    if (estadoPago !== 'PENDIENTE' && cleanNotasPago.length > 255) {
+      setError('Las notas de pago no pueden superar los 255 caracteres.');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
+      const isPaymentRecorded = estadoPago !== 'PENDIENTE';
       const facturaPayload: FacturaInput = {
         cliente: cleanCliente,
         telefonoCliente: telefonoCliente.trim() || undefined,
@@ -186,13 +218,27 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
         })),
         estadoPago,
         valorAbonado: valorAbonadoCalculado,
-        medioPagoInicial: 'EFECTIVO',
+        ...(isPaymentRecorded
+          ? {
+              medioPagoInicial,
+              ...(cleanNotasPago ? { notasPago: cleanNotasPago } : {}),
+            }
+          : {}),
       };
 
       await onSaleSuccess(facturaPayload);
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Error al emitir la factura.');
+    } catch (err: unknown) {
+      const errMessage =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' &&
+            err !== null &&
+            'message' in err &&
+            typeof (err as { message?: unknown }).message === 'string'
+          ? (err as { message: string }).message
+          : '';
+      setError(errMessage || 'Error al emitir la factura.');
     } finally {
       setIsSubmitting(false);
     }
@@ -567,11 +613,17 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                       id="abono-parcial-input"
                       type="number"
                       min="1"
-                      max={totalFactura - 1}
+                      max={totalFactura > 1 ? totalFactura - 1 : undefined}
                       value={abonoParcialMonto}
-                      onChange={(e) =>
-                        setAbonoParcialMonto(e.target.value === '' ? '' : Number(e.target.value))
-                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setAbonoParcialMonto('');
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        setAbonoParcialMonto(Number.isFinite(parsed) ? parsed : '');
+                      }}
                       placeholder="Monto de abono"
                       className="form-input"
                       style={{ width: '8.5rem', padding: '0.3rem 0.5rem', fontSize: '0.85rem' }}
@@ -584,6 +636,57 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                   <span style={{ color: 'var(--color-crimson)', fontWeight: 700 }}>
                     Saldo pendiente: {formatCOP(saldoPendienteCalculado)}
                   </span>
+                </div>
+              </div>
+            )}
+
+            {/* Payment method and optional payment notes when payment is made */}
+            {estadoPago !== 'PENDIENTE' && (
+              <div
+                style={{
+                  marginTop: '0.85rem',
+                  paddingTop: '0.85rem',
+                  borderTop: '1px solid var(--color-border)',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                  gap: '0.75rem',
+                }}
+              >
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="sale-medio-pago" style={{ fontSize: '0.8rem' }}>
+                    Medio de pago
+                  </label>
+                  <select
+                    id="sale-medio-pago"
+                    className="form-select"
+                    value={medioPagoInicial}
+                    onChange={(e) => setMedioPagoInicial(e.target.value as MedioPago)}
+                    style={{ fontSize: '0.85rem' }}
+                  >
+                    {MEDIOS_PAGO_OPCIONES.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="sale-notas-pago" style={{ fontSize: '0.8rem' }}>
+                    Notas de pago{' '}
+                    <span style={{ color: 'var(--color-text-subtle)', fontWeight: 400 }}>(Opcional)</span>
+                  </label>
+                  <input
+                    id="sale-notas-pago"
+                    type="text"
+                    className="form-input"
+                    value={notasPago}
+                    onChange={(e) => setNotasPago(e.target.value.slice(0, 255))}
+                    placeholder="Ej. Comprobante Nequi #84930"
+                    maxLength={255}
+                    style={{ fontSize: '0.85rem' }}
+                  />
+                  <span className="form-hint">{notasPago.length}/255 caracteres</span>
                 </div>
               </div>
             )}

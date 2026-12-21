@@ -145,10 +145,7 @@ export const App: React.FC = () => {
         inventoryApi.getTotalInventory(currentDemoState),
         inventoryApi.getLowStockProducts(currentDemoState),
         inventoryApi.getBrands(currentDemoState),
-        inventoryApi.getCategories(currentDemoState).catch((catErr) => {
-          console.warn('Categorías no disponibles en el backend remoto aún, usando catálogo base:', catErr);
-          return demoStore.getCategories();
-        }),
+        inventoryApi.getCategories(currentDemoState),
         inventoryApi.getInvoices(currentDemoState, activeUser.role, activeUser.username),
       ]);
 
@@ -352,7 +349,10 @@ export const App: React.FC = () => {
       setTotalInventory(0);
       setLowStockProducts([]);
       setBrands([]);
+      setCategories([]);
       setInvoices([]);
+      setActiveTab('inventory');
+      setShowInactiveProducts(false);
       addToast('info', 'Sesión Finalizada', 'Has cerrado sesión correctamente.');
     }
   };
