@@ -69,10 +69,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="sidebar-brand-identity">
             <div className="sidebar-brand-crest">
               <img
-              src="/logo-dunamis.webp"
-              alt="Dunamis Makeup"
-              className="sidebar-brand-logo-img"
-            />
+                src="/logo-dunamis.webp"
+                alt="Dunamis Makeup"
+                width={42}
+                height={42}
+                decoding="async"
+                className="sidebar-brand-logo-img"
+              />
             </div>
             <div className="sidebar-brand-info">
               <div className="sidebar-brand-title-row">
