@@ -27,13 +27,19 @@ public record DetalleFacturaResponse(
     public static DetalleFacturaResponse fromEntity(DetalleFactura detalle) {
         Producto producto = detalle.getProducto();
         Long prodId = producto != null ? producto.getId() : null;
-        String prodNombre = producto != null ? producto.getNombre() : "Producto Desconocido";
-        String prodTono = producto != null && producto.getTono() != null && !producto.getTono().isBlank()
-                ? producto.getTono()
-                : "NO_APLICA";
-        String marcaNombre = producto != null && producto.getMarca() != null
-                ? producto.getMarca().getNombre()
-                : null;
+        String prodNombre = (detalle.getProductoNombre() != null && !detalle.getProductoNombre().isBlank())
+                ? detalle.getProductoNombre()
+                : (producto != null ? producto.getNombre() : "Producto Desconocido");
+        String prodTono = (detalle.getProductoTono() != null && !detalle.getProductoTono().isBlank())
+                ? detalle.getProductoTono()
+                : (producto != null && producto.getTono() != null && !producto.getTono().isBlank()
+                        ? producto.getTono()
+                        : "NO_APLICA");
+        String marcaNombre = (detalle.getMarcaNombre() != null && !detalle.getMarcaNombre().isBlank())
+                ? detalle.getMarcaNombre()
+                : (producto != null && producto.getMarca() != null
+                        ? producto.getMarca().getNombre()
+                        : null);
         Double precioUnit = detalle.getPrecioUnitario() != null
                 ? detalle.getPrecioUnitario()
                 : (producto != null ? producto.getPrecio() : 0.0);
