@@ -142,7 +142,9 @@ export const App: React.FC = () => {
       // Fetch datasets in parallel
       const [prods, total, lowStock, brandsList, categoriesList, invoicesList] = await Promise.all([
         inventoryApi.getProducts(currentDemoState, wantInactivos),
-        inventoryApi.getTotalInventory(currentDemoState),
+        activeUser.role === 'ADMIN'
+          ? inventoryApi.getTotalInventory(currentDemoState)
+          : Promise.resolve(0),
         inventoryApi.getLowStockProducts(currentDemoState),
         inventoryApi.getBrands(currentDemoState),
         inventoryApi.getCategories(currentDemoState),
@@ -663,6 +665,7 @@ export const App: React.FC = () => {
               <InventoryStatusBar
                 totalInventory={totalInventory}
                 totalSKUs={products.length}
+                showFinancialSummary={user.role === 'ADMIN'}
               />
 
               {/* Consolidated single ordered group of controls */}
