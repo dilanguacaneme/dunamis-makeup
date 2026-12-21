@@ -350,6 +350,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por cliente, N° factura o vendedor..."
+              aria-label="Buscar facturas por cliente, número o vendedor"
               style={{
                 paddingLeft: '2.35rem',
                 paddingRight: searchQuery ? '2.2rem' : '0.85rem',
@@ -362,6 +363,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                 type="button"
                 onClick={() => setSearchQuery('')}
                 title="Borrar búsqueda"
+                aria-label="Limpiar búsqueda"
                 style={{
                   position: 'absolute',
                   right: '0.65rem',
@@ -422,12 +424,14 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                 backgroundColor: 'transparent',
               }}
               title="Filtrar por fecha específica"
+              aria-label="Filtrar facturas por fecha"
             />
             {dateFilter && (
               <button
                 type="button"
                 onClick={() => setDateFilter('')}
                 title="Quitar filtro de fecha"
+                aria-label="Limpiar filtro de fecha"
                 style={{ color: 'var(--color-text-subtle)', padding: '0.15rem' }}
               >
                 <X size={13} />
@@ -660,6 +664,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                         className="btn-ghost"
                         onClick={() => onViewInvoiceDetails(invoice.id)}
                         title="Ver detalle del comprobante"
+                        aria-label={`Ver detalle de la factura #${invoice.id}`}
                         style={{ padding: '0.35rem 0.5rem', fontSize: '0.78rem' }}
                       >
                         <Eye size={14} />

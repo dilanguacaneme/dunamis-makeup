@@ -1,5 +1,6 @@
 import React from 'react';
 import { TrendingUp, Sparkles, Package } from 'lucide-react';
+import { formatCOP } from '../utils/formatters';
 
 interface InventoryStatusBarProps {
   totalInventory: number;
@@ -12,14 +13,6 @@ export const InventoryStatusBar: React.FC<InventoryStatusBarProps> = ({
   totalSKUs,
   showFinancialSummary = true,
 }) => {
-  const formatCOP = (val: number) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
   return (
     <section
       aria-label={showFinancialSummary ? 'Valoración total del inventario' : 'Estado del Catálogo'}

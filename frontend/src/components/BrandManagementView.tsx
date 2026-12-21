@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Tag, Plus, Edit2, Check, Ban, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { Marca, MarcaInput } from '../types';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface BrandManagementViewProps {
   brands: Marca[];
@@ -24,6 +25,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [brandToDeactivate, setBrandToDeactivate] = useState<Marca | null>(null);
 
   const handleFilterChange = async (mode: 'activas' | 'todas') => {
     setFilterMode(mode);
@@ -84,18 +86,22 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
     }
   };
 
-  const handleDeactivate = async (brand: Marca) => {
+  const handleDeactivate = (brand: Marca) => {
     setError(null);
-    if (!window.confirm(`¿Estás segura de desactivar la marca "${brand.nombre}" del catálogo activo?`)) {
-      return;
-    }
+    setBrandToDeactivate(brand);
+  };
 
+  const handleConfirmDeactivate = async () => {
+    if (!brandToDeactivate) return;
+    setError(null);
     try {
       setIsSubmitting(true);
-      await onUpdateBrand(brand.id, { activa: false });
+      await onUpdateBrand(brandToDeactivate.id, { activa: false });
+      setBrandToDeactivate(null);
       await onRefreshBrands(filterMode === 'todas');
     } catch (err: any) {
       setError(err.message || 'Error al desactivar la marca.');
+      setBrandToDeactivate(null);
     } finally {
       setIsSubmitting(false);
     }
@@ -267,6 +273,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
             onClick={handleManualRefresh}
             disabled={isRefreshing}
             title="Actualizar catálogo de marcas"
+            aria-label="Actualizar catálogo de marcas"
             style={{ padding: '0.45rem', borderRadius: 'var(--radius-md)' }}
           >
             <RefreshCw
@@ -456,6 +463,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                           className="form-input"
                           value={editingBrandName}
                           onChange={(e) => setEditingBrandName(e.target.value)}
+                          aria-label={`Nuevo nombre para la marca ${brand.nombre}`}
                           style={{ padding: '0.35rem 0.65rem', fontSize: '0.85rem' }}
                           autoFocus
                           disabled={isSubmitting}
@@ -468,6 +476,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                           disabled={isSubmitting || !editingBrandName.trim()}
                           style={{ padding: '0.35rem 0.65rem', fontSize: '0.8rem' }}
                           title="Guardar nuevo nombre"
+                          aria-label={`Guardar nuevo nombre de la marca ${brand.nombre}`}
                         >
                           <Check size={14} />
                         </button>
@@ -477,6 +486,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                           onClick={() => setEditingBrandId(null)}
                           style={{ padding: '0.35rem', fontSize: '0.8rem' }}
                           title="Cancelar edición"
+                          aria-label="Cancelar edición de marca"
                         >
                           <Ban size={14} />
                         </button>
@@ -528,10 +538,11 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                               className="btn-ghost"
                               onClick={() => handleStartRename(brand)}
                               title="Renombrar marca"
+                              aria-label={`Renombrar marca ${brand.nombre}`}
                               style={{ padding: '0.35rem 0.55rem', fontSize: '0.78rem' }}
                             >
                               <Edit2 size={13} />
-                              <span className="hidden sm:inline">Renombrar</span>
+                              <span className="hide-on-xs">Renombrar</span>
                             </button>
                             {isActiva ? (
                               <button
@@ -539,6 +550,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                                 className="btn-ghost"
                                 onClick={() => handleDeactivate(brand)}
                                 title="Desactivar marca del catálogo activo"
+                                aria-label={`Desactivar marca ${brand.nombre}`}
                                 style={{
                                   padding: '0.35rem 0.55rem',
                                   fontSize: '0.78rem',
@@ -546,7 +558,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                                 }}
                               >
                                 <Ban size={13} />
-                                <span className="hidden sm:inline">Desactivar</span>
+                                <span className="hide-on-xs">Desactivar</span>
                               </button>
                             ) : (
                               <button
@@ -554,6 +566,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                                 className="btn-ghost"
                                 onClick={() => handleReactivate(brand)}
                                 title="Reactivar marca para el catálogo activo"
+                                aria-label={`Reactivar marca ${brand.nombre}`}
                                 style={{
                                   padding: '0.35rem 0.55rem',
                                   fontSize: '0.78rem',
@@ -561,7 +574,7 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
                                 }}
                               >
                                 <Check size={13} />
-                                <span className="hidden sm:inline">Reactivar</span>
+                                <span className="hide-on-xs">Reactivar</span>
                               </button>
                             )}
                           </div>
@@ -575,6 +588,19 @@ export const BrandManagementView: React.FC<BrandManagementViewProps> = ({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={brandToDeactivate !== null}
+        title="Desactivar marca"
+        message={`¿Estás segura de desactivar la marca "${brandToDeactivate?.nombre ?? ''}" del catálogo activo?`}
+        detail="Los productos existentes conservarán su marca histórica, pero no podrá seleccionarse para nuevos registros hasta reactivarla."
+        confirmLabel="Sí, desactivar marca"
+        cancelLabel="Cancelar"
+        variant="warning"
+        isProcessing={isSubmitting}
+        onConfirm={handleConfirmDeactivate}
+        onCancel={() => setBrandToDeactivate(null)}
+      />
     </div>
   );
 };

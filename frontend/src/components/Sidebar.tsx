@@ -76,7 +76,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div className="sidebar-brand-info">
               <div className="sidebar-brand-title-row">
-                <h1 className="sidebar-brand-title">Dunamis Makeup</h1>
+                <span className="sidebar-brand-title">Dunamis Makeup</span>
                 <span className="sidebar-brand-badge">Cosmética</span>
               </div>
               <p className="sidebar-brand-subtitle">Gestión cosmética & ventas</p>
