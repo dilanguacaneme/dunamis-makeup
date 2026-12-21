@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { Factura } from '../types';
+import { formatFechaParts } from '../utils/dateFormat';
 
 export const formatCOP = (val: number): string => {
   return new Intl.NumberFormat('es-CO', {
@@ -44,7 +45,7 @@ export const downloadInvoicePDF = (invoice: Factura): void => {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(242, 223, 229);
-  const fechaStr = invoice.fecha || new Date().toISOString().split('T')[0];
+  const fechaStr = formatFechaParts(invoice.fecha || new Date().toISOString()).fullLabel;
   doc.text(`Fecha: ${fechaStr}`, pageWidth - margin, 21, { align: 'right' });
 
   // 2. Client & Transaction Information Card
@@ -140,18 +141,32 @@ export const downloadInvoicePDF = (invoice: Factura): void => {
     currentY += 10;
   } else {
     detalles.forEach((det, idx) => {
+      const rawTono = (det.productoTono ?? det.producto?.tono)?.trim();
+      const prodTono = rawTono && rawTono !== 'NO_APLICA' ? ` (Tono ${rawTono})` : '';
+      const marcaNombre = (det.marcaNombre ?? det.producto?.marca?.nombre)?.trim() || null;
+      const rowHeight = marcaNombre ? 12 : 8.5;
+
       // Row background zebra
       if (idx % 2 === 1) {
         doc.setFillColor(253, 248, 250);
-        doc.rect(margin, currentY - 1, contentWidth, 8.5, 'F');
+        doc.rect(margin, currentY - 1, contentWidth, rowHeight, 'F');
       }
 
       doc.setTextColor(58, 27, 40);
-      const prodTono = det.producto?.tono && det.producto.tono !== 'NO_APLICA' ? ` (Tono ${det.producto.tono})` : '';
       const baseNombre = det.productoNombre || det.producto?.nombre || 'Producto cosmético';
       const prodName = `${baseNombre}${prodTono}`;
       const truncatedName = prodName.length > 45 ? `${prodName.substring(0, 43)}...` : prodName;
       doc.text(truncatedName, margin + 4, currentY + 4.5);
+
+      if (marcaNombre) {
+        doc.setFontSize(7);
+        doc.setTextColor(107, 79, 91);
+        const marcaText = `Marca: ${marcaNombre}`;
+        const truncatedMarca = marcaText.length > 52 ? `${marcaText.substring(0, 49)}...` : marcaText;
+        doc.text(truncatedMarca, margin + 4, currentY + 8.5);
+        doc.setFontSize(8.5);
+        doc.setTextColor(58, 27, 40);
+      }
 
       doc.text(String(det.cantidad), margin + 95, currentY + 4.5, { align: 'center' });
       const precioUnit = det.precioUnitario ?? det.producto?.precio ?? 0;
@@ -166,8 +181,8 @@ export const downloadInvoicePDF = (invoice: Factura): void => {
 
       // Divider line
       doc.setDrawColor(240, 228, 233);
-      doc.line(margin, currentY + 7.5, margin + contentWidth, currentY + 7.5);
-      currentY += 8.5;
+      doc.line(margin, currentY + rowHeight - 1, margin + contentWidth, currentY + rowHeight - 1);
+      currentY += rowHeight;
     });
   }
 

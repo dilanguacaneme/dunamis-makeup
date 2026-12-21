@@ -15,6 +15,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { downloadInvoicePDF, formatCOP } from '../services/pdfGenerator';
+import { formatFechaParts, getColombiaDateKey } from '../utils/dateFormat';
 import type { Factura, Usuario, FilterPaymentStatus, EstadoPagoFactura } from '../types';
 
 interface InvoiceHistoryViewProps {
@@ -54,9 +55,9 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
         if (!matchesClient && !matchesId && !matchesSeller) return false;
       }
 
-      // 2. Date filter
+      // 2. Date filter (normalizado a fecha local de Colombia YYYY-MM-DD)
       if (dateFilter) {
-        if (inv.fecha !== dateFilter) return false;
+        if (getColombiaDateKey(inv.fecha) !== dateFilter) return false;
       }
 
       // 3. Payment status filter: Ocultar anuladas por defecto en vistas comerciales
@@ -587,7 +588,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
             <thead>
               <tr>
                 <th style={{ width: '5.5rem' }}>N° Factura</th>
-                <th style={{ width: '7rem' }}>Fecha</th>
+                <th style={{ width: '8.5rem' }}>Fecha</th>
                 <th>Cliente</th>
                 <th style={{ width: '8.5rem' }}>Teléfono</th>
                 <th>Vendedor(a)</th>
@@ -606,7 +607,21 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                     #{invoice.id} {invoice.anulada && <span style={{ fontSize: '0.7rem' }}>❌</span>}
                   </td>
                   <td style={{ color: 'var(--color-text-muted)', fontSize: '0.825rem' }}>
-                    {invoice.fecha || '—'}
+                    {(() => {
+                      const { dateLabel, timeLabel } = formatFechaParts(invoice.fecha);
+                      return (
+                        <div style={{ lineHeight: 1.25 }}>
+                          <div style={{ fontWeight: 500, color: 'var(--color-text-main)' }}>
+                            {dateLabel}
+                          </div>
+                          {timeLabel && (
+                            <div style={{ fontSize: '0.73rem', color: 'var(--color-text-subtle)' }}>
+                              {timeLabel}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td>
                     <div
