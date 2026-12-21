@@ -1,6 +1,7 @@
 import React from 'react';
 import { PackageOpen, AlertCircle, RefreshCw, Database, Trash2, X, RotateCcw } from 'lucide-react';
 import type { Producto } from '../types';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 
 export const TableSkeleton: React.FC = () => {
   return (
@@ -171,6 +172,14 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
   onConfirm,
 }) => {
   const [isDeleting, setIsDeleting] = React.useState(false);
+  const modalRef = React.useRef<HTMLDivElement>(null);
+
+  useAccessibleModal({
+    isOpen: isOpen && Boolean(product),
+    onClose,
+    disabled: isDeleting,
+    containerRef: modalRef,
+  });
 
   if (!isOpen || !product) return null;
 
@@ -185,13 +194,21 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      onClick={() => {
+        if (!isDeleting) onClose();
+      }}
+    >
       <div
+        ref={modalRef}
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="delete-dialog-title"
+        aria-describedby="delete-dialog-desc"
+        tabIndex={-1}
       >
         <div
           style={{
@@ -227,21 +244,30 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
                 color: 'var(--color-plum)',
               }}
             >
-              Confirmar Eliminación
+              Retirar Producto del Catálogo
             </h3>
           </div>
-          <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '0.4rem' }}>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={onClose}
+            disabled={isDeleting}
+            aria-label="Cerrar confirmación de retiro de producto"
+            style={{ padding: '0.4rem' }}
+          >
             <X size={18} />
           </button>
         </div>
 
         <div style={{ padding: '1.5rem' }}>
-          <p style={{ fontSize: '0.9rem', color: 'var(--color-text-main)', marginBottom: '0.75rem', lineHeight: 1.5 }}>
-            ¿Estás segura de eliminar permanentemente la referencia <strong>{product.nombre}</strong> (Ref #{product.id}) del inventario?
-          </p>
-          <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-            Esta acción eliminará el registro de existencias ({product.cantidad} unidades disponibles) y no se puede deshacer.
-          </p>
+          <div id="delete-dialog-desc">
+            <p style={{ fontSize: '0.9rem', color: 'var(--color-text-main)', marginBottom: '0.75rem', lineHeight: 1.5 }}>
+              ¿Deseas retirar la referencia <strong>{product.nombre}</strong> (Ref #{product.id}, {product.cantidad} unidades en stock) del catálogo activo?
+            </p>
+            <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+              Si el producto tiene historial de facturas registradas, se desactivará lógicamente conservando sus comprobantes; si no tiene historial, se eliminará definitivamente del catálogo.
+            </p>
+          </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
             <button type="button" className="btn-secondary" onClick={onClose} disabled={isDeleting}>
@@ -254,7 +280,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
               disabled={isDeleting}
               style={{ padding: '0.55rem 1.15rem' }}
             >
-              {isDeleting ? 'Eliminando...' : 'Sí, eliminar producto'}
+              {isDeleting ? 'Procesando...' : 'Sí, retirar producto'}
             </button>
           </div>
         </div>

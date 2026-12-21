@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X, Sparkles, Tag, Layers } from 'lucide-react';
 import type { Producto, ProductoInput, Marca, Categoria } from '../types';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { formatCOP } from '../utils/formatters';
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -28,19 +30,17 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <ProductModalContent
-        key={editingProduct ? editingProduct.id : 'new'}
-        editingProduct={editingProduct}
-        onClose={onClose}
-        onSubmit={onSubmit}
-        brands={brands}
-        categories={categories}
-        onOpenBrandManagement={onOpenBrandManagement}
-        onOpenCategoryManagement={onOpenCategoryManagement}
-        isAdmin={isAdmin}
-      />
-    </div>
+    <ProductModalContent
+      key={editingProduct ? editingProduct.id : 'new'}
+      editingProduct={editingProduct}
+      onClose={onClose}
+      onSubmit={onSubmit}
+      brands={brands}
+      categories={categories}
+      onOpenBrandManagement={onOpenBrandManagement}
+      onOpenCategoryManagement={onOpenCategoryManagement}
+      isAdmin={isAdmin}
+    />
   );
 };
 
@@ -104,6 +104,14 @@ const ProductModalContent: React.FC<ProductModalContentProps> = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleModal({
+    isOpen: true,
+    onClose,
+    disabled: isSubmitting,
+    containerRef: modalRef,
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,22 +170,22 @@ const ProductModalContent: React.FC<ProductModalContentProps> = ({
   const calculatedTotal =
     typeof precio === 'number' && typeof cantidad === 'number' ? precio * cantidad : 0;
 
-  const formatCOP = (val: number) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
   return (
     <div
-      className="modal-content"
-      onClick={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="product-modal-title"
+      className="modal-backdrop"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
     >
+      <div
+        ref={modalRef}
+        className="modal-content"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="product-modal-title"
+        tabIndex={-1}
+      >
       {/* Header */}
       <div
         style={{
@@ -216,7 +224,14 @@ const ProductModalContent: React.FC<ProductModalContentProps> = ({
             {editingProduct ? 'Modificar Producto' : 'Registrar Nuevo Producto'}
           </h2>
         </div>
-        <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '0.4rem' }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={onClose}
+          disabled={isSubmitting}
+          aria-label="Cerrar modal de producto"
+          style={{ padding: '0.4rem' }}
+        >
           <X size={18} />
         </button>
       </div>
@@ -293,7 +308,7 @@ const ProductModalContent: React.FC<ProductModalContentProps> = ({
               ))}
             </select>
             <span className="form-hint">
-              Marcas activas (GET /marcas).
+              Marcas activas disponibles en el catálogo.
             </span>
           </div>
 
@@ -333,7 +348,7 @@ const ProductModalContent: React.FC<ProductModalContentProps> = ({
               ))}
             </select>
             <span className="form-hint">
-              Categorías activas (GET /categorias).
+              Categorías activas disponibles en el catálogo.
             </span>
           </div>
         </div>
@@ -447,6 +462,7 @@ const ProductModalContent: React.FC<ProductModalContentProps> = ({
           </button>
         </div>
       </form>
+      </div>
     </div>
   );
 };

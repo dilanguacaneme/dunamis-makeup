@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   ShoppingBag,
@@ -12,6 +12,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { Producto, FacturaInput, EstadoPagoFactura, MedioPago } from '../types';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { formatCOP } from '../utils/formatters';
 
 const MEDIOS_PAGO_OPCIONES: ReadonlyArray<{ value: MedioPago; label: string }> = [
   { value: 'EFECTIVO', label: 'Efectivo' },
@@ -40,14 +42,12 @@ export const QuickSaleModal: React.FC<QuickSaleModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <QuickSaleModalContent
-        products={products}
-        onClose={onClose}
-        onSaleSuccess={onSaleSuccess}
-        isDemo={isDemo}
-      />
-    </div>
+    <QuickSaleModalContent
+      products={products}
+      onClose={onClose}
+      onSaleSuccess={onSaleSuccess}
+      isDemo={isDemo}
+    />
   );
 };
 
@@ -88,14 +88,14 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
 
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
 
-  const formatCOP = (val: number) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
+  useAccessibleModal({
+    isOpen: true,
+    onClose,
+    disabled: isSubmitting,
+    containerRef: modalRef,
+  });
 
   const handleAddItem = () => {
     const unusedProduct = availableProducts.find(
@@ -246,13 +246,21 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
 
   return (
     <div
-      className="modal-content"
-      onClick={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sale-modal-title"
-      style={{ maxWidth: '640px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+      className="modal-backdrop"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
     >
+      <div
+        ref={modalRef}
+        className="modal-content"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sale-modal-title"
+        tabIndex={-1}
+        style={{ maxWidth: '640px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+      >
       {/* Header */}
       <div
         style={{
@@ -297,7 +305,14 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
             </span>
           </div>
         </div>
-        <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '0.4rem' }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={onClose}
+          disabled={isSubmitting}
+          aria-label="Cerrar modal de venta rápida"
+          style={{ padding: '0.4rem' }}
+        >
           <X size={18} />
         </button>
       </div>
@@ -369,9 +384,9 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
               marginBottom: '0.65rem',
             }}
           >
-            <label className="form-label" style={{ marginBottom: 0 }}>
+            <span className="form-label" style={{ marginBottom: 0 }}>
               Referencias cosméticas a facturar
-            </label>
+            </span>
             {availableProducts.length > items.length && (
               <button
                 type="button"
@@ -407,6 +422,8 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                   <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                     <div style={{ flex: 1 }}>
                       <select
+                        id={`sale-item-product-${idx}`}
+                        aria-label={`Producto línea ${idx + 1}`}
                         className="form-select"
                         value={item.productId}
                         onChange={(e) => handleUpdateItemProduct(idx, Number(e.target.value))}
@@ -429,6 +446,7 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                         type="button"
                         className="btn-ghost"
                         onClick={() => handleRemoveItem(idx)}
+                        aria-label={`Quitar producto línea ${idx + 1} de la factura`}
                         style={{ padding: '0.35rem', color: 'var(--color-crimson)' }}
                         title="Quitar de la factura"
                       >
@@ -450,8 +468,10 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span>Cantidad:</span>
+                      <label htmlFor={`sale-item-qty-${idx}`}>Cantidad:</label>
                       <input
+                        id={`sale-item-qty-${idx}`}
+                        aria-label={`Cantidad línea ${idx + 1}`}
                         type="number"
                         min="1"
                         max={maxUnits}
@@ -490,12 +510,14 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
         >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.75rem' }}>
               <CreditCard size={16} color="var(--color-rosewood)" />
-              <label className="form-label" style={{ marginBottom: 0 }}>
+              <span id="sale-payment-status-label" className="form-label" style={{ marginBottom: 0 }}>
                 Estado y modalidad de pago de la venta
-              </label>
+              </span>
             </div>
 
             <div
+              role="group"
+              aria-labelledby="sale-payment-status-label"
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
@@ -743,6 +765,7 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
           </button>
         </div>
       </form>
+      </div>
     </div>
   );
 };
