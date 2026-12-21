@@ -8,7 +8,11 @@ import com.dunamis.makeup.exception.ReglaNegocioException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -72,6 +76,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleConflictoEstado(ConflictoEstadoException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ErrorResponse.of("CONFLICT", ex.getMessage()));
+    }
+
+    // 5b. Conflictos de Bloqueo y Concurrencia en Persistencia (409 Conflict seguro, sin exponer SQL)
+    @ExceptionHandler({
+            PessimisticLockingFailureException.class,
+            OptimisticLockingFailureException.class,
+            CannotAcquireLockException.class
+    })
+    public ResponseEntity<ErrorResponse> handleConcurrencyConflict(ConcurrencyFailureException ex) {
+        log.warn("Conflicto de concurrencia o bloqueo en base de datos: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.of("CONFLICT",
+                        "La operación entró en conflicto con otra actualización simultánea. Por favor intente nuevamente"));
     }
 
     // 6. Violaciones de Integridad de Base de Datos (409 Conflict seguro, sin exponer SQL)

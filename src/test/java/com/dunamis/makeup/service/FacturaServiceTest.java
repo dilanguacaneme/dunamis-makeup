@@ -85,8 +85,8 @@ class FacturaServiceTest {
         @DisplayName("Debe crear factura PAGADA descontando existencias y registrando abono total")
         void testCrearFacturaPagadaExitosa() {
             when(usuarioRepository.findByNombreUsuarioIgnoreCase("maryuri")).thenReturn(Optional.of(vendedorUsuario));
-            when(productoRepository.findById(1L)).thenReturn(Optional.of(productoActivo1));
-            when(productoRepository.findById(2L)).thenReturn(Optional.of(productoActivo2));
+            when(productoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(productoActivo1));
+            when(productoRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(productoActivo2));
             when(facturaRepository.save(any(Factura.class))).thenAnswer(invocation -> {
                 Factura f = invocation.getArgument(0);
                 f.setId(100L);
@@ -133,7 +133,7 @@ class FacturaServiceTest {
         @DisplayName("Debe crear factura PENDIENTE con saldo total por cobrar y sin abonos iniciales")
         void testCrearFacturaPendiente() {
             when(usuarioRepository.findByNombreUsuarioIgnoreCase("maryuri")).thenReturn(Optional.of(vendedorUsuario));
-            when(productoRepository.findById(1L)).thenReturn(Optional.of(productoActivo1));
+            when(productoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(productoActivo1));
             when(facturaRepository.save(any(Factura.class))).thenAnswer(invocation -> {
                 Factura f = invocation.getArgument(0);
                 f.setId(101L);
@@ -163,7 +163,7 @@ class FacturaServiceTest {
         @DisplayName("Debe crear factura con ABONO_PARCIAL calculando saldo pendiente")
         void testCrearFacturaAbonoParcial() {
             when(usuarioRepository.findByNombreUsuarioIgnoreCase("maryuri")).thenReturn(Optional.of(vendedorUsuario));
-            when(productoRepository.findById(1L)).thenReturn(Optional.of(productoActivo1));
+            when(productoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(productoActivo1));
             when(facturaRepository.save(any(Factura.class))).thenAnswer(invocation -> {
                 Factura f = invocation.getArgument(0);
                 f.setId(102L);
@@ -194,7 +194,7 @@ class FacturaServiceTest {
         @DisplayName("Debe consolidar cantidades de referencias repetidas en el mismo pedido")
         void testConsolidarCantidadesRepetidas() {
             when(usuarioRepository.findByNombreUsuarioIgnoreCase("maryuri")).thenReturn(Optional.of(vendedorUsuario));
-            when(productoRepository.findById(1L)).thenReturn(Optional.of(productoActivo1));
+            when(productoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(productoActivo1));
             when(facturaRepository.save(any(Factura.class))).thenAnswer(invocation -> {
                 Factura f = invocation.getArgument(0);
                 f.setId(103L);
@@ -229,7 +229,7 @@ class FacturaServiceTest {
         @Test
         @DisplayName("Debe fallar si algún producto no existe (404)")
         void testProductoInexistente() {
-            when(productoRepository.findById(999L)).thenReturn(Optional.empty());
+            when(productoRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
             CrearFacturaRequest request = new CrearFacturaRequest(
                     "Cliente",
@@ -254,7 +254,7 @@ class FacturaServiceTest {
             inactivo.setNombre("Labial Descontinuado");
             inactivo.setActivo(false);
             inactivo.setCantidad(10);
-            when(productoRepository.findById(3L)).thenReturn(Optional.of(inactivo));
+            when(productoRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(inactivo));
 
             CrearFacturaRequest request = new CrearFacturaRequest(
                     "Cliente",
@@ -275,7 +275,7 @@ class FacturaServiceTest {
         @Test
         @DisplayName("Debe fallar con ProductoInsuficienteException si no hay existencias suficientes (409)")
         void testStockInsuficiente() {
-            when(productoRepository.findById(2L)).thenReturn(Optional.of(productoActivo2)); // existencias: 5
+            when(productoRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(productoActivo2)); // existencias: 5
 
             CrearFacturaRequest request = new CrearFacturaRequest(
                     "Cliente",
@@ -298,7 +298,7 @@ class FacturaServiceTest {
         @Test
         @DisplayName("Debe fallar si el abono parcial es inválido (monto <= 0 o mayor al total)")
         void testAbonoParcialInvalido() {
-            when(productoRepository.findById(1L)).thenReturn(Optional.of(productoActivo1));
+            when(productoRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(productoActivo1));
 
             // Total es 30000, abono enviado es 35000 (> total)
             CrearFacturaRequest requestSobrepago = new CrearFacturaRequest(
@@ -342,7 +342,7 @@ class FacturaServiceTest {
         @Test
         @DisplayName("Debe registrar abono parcial exitoso recalculando saldos")
         void testRegistrarAbonoExitoso() {
-            when(facturaRepository.findById(50L)).thenReturn(Optional.of(facturaParcial));
+            when(facturaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(facturaParcial));
             when(abonoFacturaRepository.save(any(AbonoFactura.class))).thenAnswer(invocation -> {
                 AbonoFactura a = invocation.getArgument(0);
                 a.setId(301L);
@@ -367,7 +367,7 @@ class FacturaServiceTest {
         @Test
         @DisplayName("Debe transicionar automáticamente a PAGADA cuando el abono cubre el saldo exacto")
         void testTransicionAutomaticaAPagada() {
-            when(facturaRepository.findById(50L)).thenReturn(Optional.of(facturaParcial)); // saldo pendiente: 60000
+            when(facturaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(facturaParcial)); // saldo pendiente: 60000
             when(abonoFacturaRepository.save(any(AbonoFactura.class))).thenAnswer(invocation -> {
                 AbonoFactura a = invocation.getArgument(0);
                 a.setId(302L);
@@ -387,7 +387,7 @@ class FacturaServiceTest {
         @Test
         @DisplayName("Debe rechazar abono si el monto excede el saldo pendiente (no sobrepago)")
         void testRechazarSobrepago() {
-            when(facturaRepository.findById(50L)).thenReturn(Optional.of(facturaParcial)); // saldo: 60000
+            when(facturaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(facturaParcial)); // saldo: 60000
 
             RegistrarAbonoRequest req = new RegistrarAbonoRequest(65000.0, MedioPago.EFECTIVO, null);
 
@@ -402,7 +402,7 @@ class FacturaServiceTest {
         void testRechazarAbonoEnFacturaPagada() {
             facturaParcial.setEstadoPago(EstadoPagoFactura.PAGADA);
             facturaParcial.setSaldoPendiente(0.0);
-            when(facturaRepository.findById(50L)).thenReturn(Optional.of(facturaParcial));
+            when(facturaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(facturaParcial));
 
             RegistrarAbonoRequest req = new RegistrarAbonoRequest(10000.0, MedioPago.EFECTIVO, null);
 
@@ -415,7 +415,7 @@ class FacturaServiceTest {
         @DisplayName("Debe rechazar abono si la factura se encuentra anulada (409)")
         void testRechazarAbonoEnFacturaAnulada() {
             facturaParcial.setAnulada(true);
-            when(facturaRepository.findById(50L)).thenReturn(Optional.of(facturaParcial));
+            when(facturaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(facturaParcial));
 
             RegistrarAbonoRequest req = new RegistrarAbonoRequest(10000.0, MedioPago.EFECTIVO, null);
 
@@ -428,7 +428,7 @@ class FacturaServiceTest {
         @DisplayName("Debe rechazar abono si un vendedor intenta abonar a la factura de otro vendedor (403)")
         void testRechazarAbonoVendedorAjeno() {
             facturaParcial.setVendedorUsuario("vendedor_1");
-            when(facturaRepository.findById(50L)).thenReturn(Optional.of(facturaParcial));
+            when(facturaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(facturaParcial));
 
             RegistrarAbonoRequest req = new RegistrarAbonoRequest(10000.0, MedioPago.EFECTIVO, null);
 

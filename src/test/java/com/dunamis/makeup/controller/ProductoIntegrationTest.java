@@ -508,10 +508,10 @@ class ProductoIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /producto/total-inventario retorna valuación numérica sin arrojar 404 (RF-019)")
+    @DisplayName("GET /producto/total-inventario retorna valuación numérica para ADMIN sin arrojar 404 (RF-019 / Spec 011 RF-005)")
     void testTotalInventario() throws Exception {
         mockMvc.perform(get("/producto/total-inventario")
-                        .session(vendedorSession))
+                        .session(adminSession))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
     }

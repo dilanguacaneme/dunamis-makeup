@@ -18,7 +18,7 @@ Este proyecto fue diseñado con enfoque profesional en mantenibilidad, seguridad
 - **Integridad Referencial y Borrado Lógico (*Soft Delete*):** Protección de auditoría contable: los productos con facturas históricas no pueden ser eliminados físicamente de la base de datos, garantizando la trazabilidad histórica de ventas.
 - **Contratos API Tipados y Errores Uniformes:**
   - Comunicación exclusiva mediante DTOs validados (`jakarta.validation`). Las entidades JPA nunca se exponen al exterior.
-  - Manejo centralizado de excepciones con `GlobalExceptionHandler` retornando payloads estructurados RFC 7807 (cero volcados de stack trace o respuestas en texto plano).
+  - Manejo centralizado de excepciones con `GlobalExceptionHandler` retornando payloads JSON estructurados `ErrorResponse` (`{ error, message, timestamp, detalles }`, cero volcados de stack trace o respuestas en texto plano).
 - **Modo Demostración Aislado (*Zero-Config Demo*):** Para facilitar evaluaciones rápidas sin requerir levantar PostgreSQL localmente, el frontend cuenta con una capa de almacenamiento mock en `localStorage` (`demoStore`) que replica la lógica de negocio, roles, inventario y estados de pago.
 - **Suite de Pruebas Automatizadas:** Cobertura de más de **170 pruebas unitarias y de integración** (MockMvc, JUnit 5, H2 in-memory para tests aislados, y pruebas de interfaz).
 
@@ -48,7 +48,7 @@ Este proyecto fue diseñado con enfoque profesional en mantenibilidad, seguridad
    - Creación de facturas con cálculo automático de subtotales, totales y asignación de vendedor.
    - Exportación de facturas y comprobantes a formato **PDF**.
 3. **Control de Abonos y Estados de Pago (Módulo Cartera):**
-   - Seguimiento del estado de pago de cada factura: `PENDIENTE`, `PAGADO_PARCIAL` o `PAGADA`.
+   - Seguimiento del estado de pago de cada factura: `PENDIENTE`, `ABONO_PARCIAL` o `PAGADA`.
    - Registro de abonos parciales con validación de saldo restante.
 4. **Cajón Lateral de Reposición Urgente:**
    - Panel de acceso directo para identificar referencias agotadas o por agotarse y facilitar su reabastecimiento en un clic.
@@ -60,24 +60,23 @@ Este proyecto fue diseñado con enfoque profesional en mantenibilidad, seguridad
 ```text
 dunamis-makeup/
 ├── docs/                        # Constitución técnica y reglas de arquitectura SDD
-├── specs/                       # Especificaciones formales (Spec 001 a Spec 007)
+├── specs/                       # Especificaciones formales (Spec 001 a Spec 011)
 ├── src/main/java/com/dunamis/makeup/
+│   ├── config/                  # Configuración de Spring Security, CSRF, rate limiting y RBAC
 │   ├── controller/              # Controladores REST tipados (Auth, Marca, Producto, Factura)
 │   ├── dto/                     # Request/Response Data Transfer Objects con validación
 │   ├── entity/                  # Modelos JPA (Producto, Marca, Factura, Usuario, Pago)
 │   ├── exception/               # Jerarquía de excepciones de dominio y GlobalExceptionHandler
 │   ├── repository/             # Repositorios Spring Data JPA
-│   ├── security/               # Configuración de Spring Security, CSRF, filtros y RBAC
 │   └── service/                # Lógica transaccional de negocio
 ├── src/test/java/               # 170+ tests unitarios y de integración con perfil H2 aislado
 └── frontend/
     ├── src/
     │   ├── components/         # Componentes UI (Catálogo, POS, Facturas, Auditoría, Modales)
-    │   ├── context/            # Proveedores de estado global (Auth, Toast, etc.)
-    │   ├── services/           # Clientes HTTP con manejo de tokens CSRF y cookies
-    │   ├── store/              # Modo Demostración offline (demoStore con persistencia local)
+    │   ├── services/           # Clientes HTTP CSRF/cookies, demoStore y exportación PDF
+    │   ├── styles/             # Tokens de diseño editorial cosmético
     │   ├── types/              # Definiciones TypeScript centralizadas
-    │   └── styles/             # Tokens de diseño editorial cosmético
+    │   └── utils/              # Utilidades de formato y helpers de presentación
 ```
 
 ---
@@ -173,5 +172,5 @@ npm --prefix frontend run build
 | **Facturas** | `POST` | `/factura/crear` | Vendedor | Genera venta y descuenta stock atómicamente |
 | **Facturas** | `GET` | `/factura/obtener-facturas` | Vendedor* | Historial (*Vendedor ve propias; Admin ve todas) |
 | **Facturas** | `GET` | `/factura/obtener-factura-por-id/{id}` | Vendedor | Consulta detalle de venta y comprobante |
-| **Facturas** | `PATCH` | `/factura/{id}/cancelar` | Admin | Cancela factura y restituye stock a inventario |
+| **Facturas** | `POST` | `/factura/{id}/anular` | Admin | Anula factura y restituye stock a inventario |
 | **Facturas** | `POST` | `/factura/{id}/abonos` | Vendedor | Registra abonos y recalcula saldo pendiente |

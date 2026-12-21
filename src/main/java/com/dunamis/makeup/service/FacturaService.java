@@ -67,13 +67,12 @@ public class FacturaService {
             cantidadesPorProducto.merge(item.productoId(), item.cantidad(), Integer::sum);
         }
 
-        // Cargar y validar cada producto (existencia, activo, stock total solicitado)
+        // Cargar y validar cada producto en orden ascendente de ID para prevenir deadlocks AB-BA
         Map<Long, Producto> productosCargados = new HashMap<>();
-        for (Map.Entry<Long, Integer> entry : cantidadesPorProducto.entrySet()) {
-            Long productoId = entry.getKey();
-            Integer cantidadTotalRequerida = entry.getValue();
+        for (Long productoId : new TreeSet<>(cantidadesPorProducto.keySet())) {
+            Integer cantidadTotalRequerida = cantidadesPorProducto.get(productoId);
 
-            Producto producto = productoRepository.findById(productoId)
+            Producto producto = productoRepository.findByIdForUpdate(productoId)
                     .orElseThrow(() -> new ProductoNoEncontradoException(productoId));
 
             if (Boolean.FALSE.equals(producto.getActivo())) {
@@ -148,7 +147,7 @@ public class FacturaService {
 
     @Transactional
     public AbonoResponse registrarAbono(Long facturaId, RegistrarAbonoRequest request, String usuarioRegistro, boolean esAdmin) {
-        Factura factura = facturaRepository.findById(facturaId)
+        Factura factura = facturaRepository.findByIdForUpdate(facturaId)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Factura", facturaId));
 
         if (!esAdmin && !factura.getVendedorUsuario().equalsIgnoreCase(usuarioRegistro)) {
@@ -238,24 +237,34 @@ public class FacturaService {
 
     @Transactional
     public FacturaResponse anularFactura(Long id, AnularFacturaRequest request) {
-        Factura factura = facturaRepository.findById(id)
+        Factura factura = facturaRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Factura", id));
 
         if (Boolean.TRUE.equals(factura.getAnulada())) {
             throw new ConflictoEstadoException("La factura con id " + id + " ya se encuentra anulada");
         }
 
-        // Restituir existencias a cada producto facturado
+        // Consolidar y ordenar ascendentemente los IDs de producto antes de bloquear y restituir existencias
         if (factura.getDetalles() != null) {
+            Map<Long, Integer> cantidadesARestituir = new TreeMap<>();
+            Map<Long, Producto> productosReferencia = new HashMap<>();
             for (DetalleFactura detalle : factura.getDetalles()) {
-                if (detalle.getProducto() != null) {
-                    Producto producto = productoRepository.findById(detalle.getProducto().getId())
-                            .orElse(detalle.getProducto());
-                    int nuevaCantidad = producto.getCantidad() + detalle.getCantidad();
-                    producto.setCantidad(nuevaCantidad);
-                    producto.setTotalProducto(nuevaCantidad * producto.getPrecio());
-                    productoRepository.save(producto);
+                if (detalle.getProducto() != null && detalle.getProducto().getId() != null) {
+                    Long productoId = detalle.getProducto().getId();
+                    int cantidadDetalle = detalle.getCantidad() != null ? detalle.getCantidad() : 0;
+                    cantidadesARestituir.merge(productoId, cantidadDetalle, Integer::sum);
+                    productosReferencia.putIfAbsent(productoId, detalle.getProducto());
                 }
+            }
+
+            for (Map.Entry<Long, Integer> entry : cantidadesARestituir.entrySet()) {
+                Long productoId = entry.getKey();
+                Producto producto = productoRepository.findByIdForUpdate(productoId)
+                        .orElse(productosReferencia.get(productoId));
+                int nuevaCantidad = producto.getCantidad() + entry.getValue();
+                producto.setCantidad(nuevaCantidad);
+                producto.setTotalProducto(nuevaCantidad * producto.getPrecio());
+                productoRepository.save(producto);
             }
         }
 

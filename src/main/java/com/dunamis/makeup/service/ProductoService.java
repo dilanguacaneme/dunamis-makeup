@@ -107,7 +107,7 @@ public class ProductoService {
 
     @Transactional
     public ProductoResponse actualizarProducto(Long id, ActualizarProductoRequest request) {
-        Producto producto = productoRepository.findById(id)
+        Producto producto = productoRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProductoNoEncontradoException(id));
 
         if (request.nombre() != null && !request.nombre().isBlank()) {
@@ -157,7 +157,7 @@ public class ProductoService {
 
     @Transactional
     public ProductoResponse borrarProductoPorId(Long id) {
-        Producto producto = productoRepository.findById(id)
+        Producto producto = productoRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProductoNoEncontradoException(id));
 
         boolean tieneFacturas = detalleFacturaRepository.existsByProductoId(id);
@@ -223,7 +223,7 @@ public class ProductoService {
 
     @Transactional
     public Producto actualizarProducto(Long id, Producto producto) {
-        Producto productoActualizar = productoRepository.findById(id)
+        Producto productoActualizar = productoRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProductoNoEncontradoException(id));
 
         if (producto.getNombre() != null) {
