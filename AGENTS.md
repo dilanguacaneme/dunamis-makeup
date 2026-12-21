@@ -24,7 +24,7 @@ Aplicación fullstack para la gestión de cosméticos, inventario y facturación
 
 ## Reglas Obligatorias
 
-1. **Rama activa:** Trabajar exclusivamente sobre la rama de integración o feature activa (`intregacion-sdd`), nunca sobre `main`.
+1. **Rama activa:** Trabajar exclusivamente sobre la rama de integración o feature activa (`developer`), nunca sobre `main`.
 2. **Constitución y Specs:** Lee siempre `docs/constitution.md` y la spec activa en `specs/` antes de tocar código.
 3. **Inmutabilidad de Specs:** No modifiques archivos dentro de `specs/` salvo instrucción explícita del usuario.
 4. **Control de dependencias:** No agregues dependencias en `pom.xml` o `package.json` sin justificación técnica y aprobación previa.
