@@ -28,8 +28,8 @@ Este proyecto fue diseñado con enfoque profesional en mantenibilidad, seguridad
 
 | Capa | Tecnologías Clave |
 | :--- | :--- |
-| **Backend** | Java 17, Spring Boot 4, Spring Data JPA, Spring Security, Hibernate |
-| **Base de Datos** | PostgreSQL (Producción/Local), H2 In-Memory (Suite de Pruebas Aisladas) |
+| **Backend** | Java 21 LTS, Spring Boot 4, Spring Data JPA, Spring Security, Hibernate, Flyway |
+| **Base de Datos** | PostgreSQL (Producción/Local), Flyway (Migraciones Versionadas), H2 In-Memory (Suite de Pruebas Aisladas) |
 | **Frontend** | React 19, TypeScript, Vite, Lucide Icons, html2canvas, jsPDF |
 | **Calidad & Linter** | Oxlint (Frontend linter de alta velocidad), Maven Surefire, JUnit 5 |
 | **Metodología** | Spec-Driven Development (SDD), Git Feature Branches, Conventional Commits |
@@ -60,7 +60,7 @@ Este proyecto fue diseñado con enfoque profesional en mantenibilidad, seguridad
 ```text
 dunamis-makeup/
 ├── docs/                        # Constitución técnica y reglas de arquitectura SDD
-├── specs/                       # Especificaciones formales (Spec 001 a Spec 011)
+├── specs/                       # Especificaciones formales (Spec 001 a Spec 013)
 ├── src/main/java/com/dunamis/makeup/
 │   ├── config/                  # Configuración de Spring Security, CSRF, rate limiting y RBAC
 │   ├── controller/              # Controladores REST tipados (Auth, Marca, Producto, Factura)
@@ -102,7 +102,7 @@ Abre `http://localhost:5173` en tu navegador y selecciona **"Modo Demostración"
 ### Opción 2: Entorno Fullstack Completo (Backend + PostgreSQL + Frontend)
 
 #### Prerrequisitos:
-- Java 17 o superior instalado.
+- Java 21 LTS o superior instalado.
 - PostgreSQL en ejecución con una base de datos llamada `dunamis_makeup`.
 - Node.js (v18+) y npm.
 
@@ -121,7 +121,7 @@ $env:ADMIN_CATERIN_PASSWORD = "clave-segura-caterin"
 # Iniciar servidor Spring Boot
 .\mvnw.cmd spring-boot:run
 ```
-El backend estará disponible en `http://localhost:8080`. Creará automáticamente las tablas y los usuarios administradores iniciales de forma idempotente con contraseñas encriptadas en BCrypt.
+El backend estará disponible en `http://localhost:8080`. Ejecutará automáticamente las migraciones versionadas de esquema con Flyway y creará los usuarios administradores iniciales de forma idempotente con contraseñas encriptadas en BCrypt.
 
 #### 2. Iniciar el Frontend
 En una segunda terminal:

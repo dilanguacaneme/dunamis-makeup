@@ -1,6 +1,7 @@
 package com.dunamis.makeup.controller;
 
 import com.dunamis.makeup.service.ProductoService;
+import com.dunamis.makeup.dto.common.PageResponse;
 import com.dunamis.makeup.dto.producto.ActualizarProductoRequest;
 import com.dunamis.makeup.dto.producto.CrearProductoRequest;
 import com.dunamis.makeup.dto.producto.ProductoResponse;
@@ -37,13 +38,27 @@ public class ProductoController {
             @RequestParam(name = "incluirInactivos", defaultValue = "false") boolean incluirInactivos,
             Authentication authentication
     ) {
+        validarAccesoInactivos(incluirInactivos, authentication);
+        List<ProductoResponse> lista = productoService.buscarProductos(incluirInactivos);
+        return ResponseEntity.ok(lista);
+    }
+
+    @GetMapping("/paginado")
+    public ResponseEntity<PageResponse<ProductoResponse>> buscarProductosPaginado(
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "24") int size,
+            @RequestParam(name = "incluirInactivos", defaultValue = "false") boolean incluirInactivos,
+            Authentication authentication
+    ) {
+        validarAccesoInactivos(incluirInactivos, authentication);
+        return ResponseEntity.ok(productoService.buscarProductosPaginado(incluirInactivos, page, size));
+    }
+
+    private void validarAccesoInactivos(boolean incluirInactivos, Authentication authentication) {
         if (incluirInactivos && (authentication == null || authentication.getAuthorities().stream()
                 .noneMatch(a -> a.getAuthority().equals("ROLE_ADMIN")))) {
             throw new AccessDeniedException("Acceso denegado: la consulta de productos inactivos es exclusiva de administradores");
         }
-
-        List<ProductoResponse> lista = productoService.buscarProductos(incluirInactivos);
-        return ResponseEntity.ok(lista);
     }
 
     // Read by id (RF-006, RF-007)

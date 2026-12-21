@@ -4,7 +4,7 @@
 
 Aplicación fullstack para la gestión de cosméticos, inventario y facturación de Dunamis Makeup:
 
-- **Backend:** Spring Boot (Java 17) con Spring Data JPA, Spring Security (sesión basada en cookies y protección CSRF), PostgreSQL (`dunamis_makeup`).
+- **Backend:** Spring Boot (Java 21 LTS) con Spring Data JPA, Spring Security (sesión basada en cookies y protección CSRF), PostgreSQL (`dunamis_makeup`).
 - **Frontend:** SPA en React 19 con TypeScript y Vite (`frontend/`). Incluye catálogo visual, ventas rápidas, historial de facturas, drawer de agotados y modo demostración local (`demoStore`).
 
 ## Comandos Clave
@@ -18,7 +18,7 @@ Aplicación fullstack para la gestión de cosméticos, inventario y facturación
 
 ## Estilo y Convenciones
 
-- **Backend:** Java 17. Clases y entidades en PascalCase; métodos y atributos en camelCase. Uso de `@Transactional` en operaciones atómicas de stock y facturación. Respuestas tipadas con DTOs validados; no exponer entidades JPA directamente.
+- **Backend:** Java 21 LTS. Clases y entidades en PascalCase; métodos y atributos en camelCase. Uso de `@Transactional` en operaciones atómicas de stock y facturación. Respuestas tipadas con DTOs validados; no exponer entidades JPA directamente.
 - **Frontend:** React 19 + TypeScript. Componentes funcionales en PascalCase (`components/`). Tipos centralizados en `frontend/src/types/index.ts`. Consistencia visual con `styles/theme.css` e iconos de `lucide-react`.
 - **Idioma:** Mensajes de error, etiquetas de UI y documentación siempre en español. Identificadores coherentes con el dominio del proyecto (`Producto`, `Factura`, `Marca`, `Usuario`).
 

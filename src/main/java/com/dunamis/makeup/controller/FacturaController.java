@@ -1,5 +1,6 @@
 package com.dunamis.makeup.controller;
 
+import com.dunamis.makeup.dto.common.PageResponse;
 import com.dunamis.makeup.dto.factura.*;
 import com.dunamis.makeup.service.FacturaService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,18 @@ public class FacturaController {
     @GetMapping("/obtener-facturas")
     public ResponseEntity<List<FacturaResponse>> listarFacturas(Authentication authentication) {
         return ResponseEntity.ok(facturaService.listarFacturasResponse(esAdministrador(authentication), authentication.getName()));
+    }
+
+    @GetMapping("/paginado")
+    public ResponseEntity<PageResponse<FacturaResponse>> listarFacturasPaginado(
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size,
+            Authentication authentication) {
+        return ResponseEntity.ok(facturaService.listarFacturasPaginado(
+                esAdministrador(authentication),
+                authentication.getName(),
+                page,
+                size));
     }
 
     @GetMapping("/obtener-factura-por-id/{id}")
