@@ -10,10 +10,14 @@ import com.dunamis.makeup.repository.CategoriaRepository;
 import com.dunamis.makeup.repository.DetalleFacturaRepository;
 import com.dunamis.makeup.repository.MarcaRepository;
 import com.dunamis.makeup.repository.ProductoRepository;
+import com.dunamis.makeup.dto.common.PageResponse;
 import com.dunamis.makeup.dto.producto.ActualizarProductoRequest;
 import com.dunamis.makeup.dto.producto.CrearProductoRequest;
 import com.dunamis.makeup.dto.producto.ProductoResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -99,6 +103,17 @@ public class ProductoService {
     }
 
     @Transactional(readOnly = true)
+    public PageResponse<ProductoResponse> buscarProductosPaginado(boolean incluirInactivos, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+        Page<Producto> resultado = incluirInactivos
+                ? productoRepository.findAllByOrderByNombreAsc(pageable)
+                : productoRepository.findByActivoTrueOrderByNombreAsc(pageable);
+        return PageResponse.from(resultado.map(ProductoResponse::fromEntity));
+    }
+
+    @Transactional(readOnly = true)
     public ProductoResponse buscarProductoPorId(Long id) {
         Producto producto = productoRepository.findById(id)
                 .orElseThrow(() -> new ProductoNoEncontradoException(id));
@@ -107,7 +122,7 @@ public class ProductoService {
 
     @Transactional
     public ProductoResponse actualizarProducto(Long id, ActualizarProductoRequest request) {
-        Producto producto = productoRepository.findById(id)
+        Producto producto = productoRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProductoNoEncontradoException(id));
 
         if (request.nombre() != null && !request.nombre().isBlank()) {
@@ -157,7 +172,7 @@ public class ProductoService {
 
     @Transactional
     public ProductoResponse borrarProductoPorId(Long id) {
-        Producto producto = productoRepository.findById(id)
+        Producto producto = productoRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProductoNoEncontradoException(id));
 
         boolean tieneFacturas = detalleFacturaRepository.existsByProductoId(id);
@@ -223,7 +238,7 @@ public class ProductoService {
 
     @Transactional
     public Producto actualizarProducto(Long id, Producto producto) {
-        Producto productoActualizar = productoRepository.findById(id)
+        Producto productoActualizar = productoRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProductoNoEncontradoException(id));
 
         if (producto.getNombre() != null) {

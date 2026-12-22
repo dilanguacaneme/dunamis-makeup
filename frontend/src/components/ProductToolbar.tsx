@@ -111,6 +111,7 @@ export const ProductToolbar: React.FC<ProductToolbarProps> = ({
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Buscar por nombre, marca o Ref #..."
+            aria-label="Buscar productos por nombre, marca o referencia"
             style={{
               paddingLeft: '2.35rem',
               paddingRight: searchQuery ? '2.2rem' : '0.85rem',
@@ -124,6 +125,7 @@ export const ProductToolbar: React.FC<ProductToolbarProps> = ({
               type="button"
               onClick={() => onSearchChange('')}
               title="Borrar búsqueda"
+              aria-label="Limpiar búsqueda de productos"
               style={{
                 position: 'absolute',
                 right: '0.65rem',
@@ -232,6 +234,8 @@ export const ProductToolbar: React.FC<ProductToolbarProps> = ({
               type="button"
               onClick={() => onToggleViewMode('table')}
               title="Vista de tabla"
+              aria-label="Vista de tabla"
+              aria-pressed={viewMode === 'table'}
               style={{
                 padding: '0.35rem 0.65rem',
                 borderRadius: 'var(--radius-sm)',
@@ -249,12 +253,14 @@ export const ProductToolbar: React.FC<ProductToolbarProps> = ({
               }}
             >
               <Table size={14} />
-              <span className="hidden sm:inline">Tabla</span>
+              <span className="hide-on-xs">Tabla</span>
             </button>
             <button
               type="button"
               onClick={() => onToggleViewMode('grid')}
               title="Vista de fichas"
+              aria-label="Vista de fichas"
+              aria-pressed={viewMode === 'grid'}
               style={{
                 padding: '0.35rem 0.65rem',
                 borderRadius: 'var(--radius-sm)',
@@ -272,7 +278,7 @@ export const ProductToolbar: React.FC<ProductToolbarProps> = ({
               }}
             >
               <LayoutGrid size={14} />
-              <span className="hidden sm:inline">Fichas</span>
+              <span className="hide-on-xs">Fichas</span>
             </button>
           </div>
 

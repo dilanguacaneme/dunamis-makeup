@@ -124,4 +124,24 @@ class ProductoRbacSecurityTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.error", is("FORBIDDEN")));
     }
+
+    @Test
+    @DisplayName("RF-005 (Spec 011): GET /producto/total-inventario con rol VENDEDOR debe retornar 403 Forbidden JSON")
+    void testTotalInventarioVendedorRetorna403() throws Exception {
+        mockMvc.perform(get("/producto/total-inventario")
+                        .session(vendedorSession))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error", is("FORBIDDEN")));
+    }
+
+    @Test
+    @DisplayName("RF-005 (Spec 011): GET /producto/total-inventario con rol ADMIN debe retornar 200 OK")
+    void testTotalInventarioAdminRetorna200() throws Exception {
+        MockHttpSession adminSession = login("maryuri", "TestMaryuri123*");
+
+        mockMvc.perform(get("/producto/total-inventario")
+                        .session(adminSession))
+                .andExpect(status().isOk());
+    }
 }

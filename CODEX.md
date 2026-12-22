@@ -2,7 +2,7 @@
 
 ## Contexto del Repositorio
 Dunamis Makeup es un monorepo que contiene:
-- `src/`: Backend Spring Boot (Java 17, Maven).
+- `src/`: Backend Spring Boot (Java 21 LTS, Maven).
 - `frontend/`: Frontend React 19 (TypeScript, Vite).
 - `docs/`: Documentación, constitución y arquitectura.
 - `specs/`: Especificaciones formales del método SDD (`001`, `002`, etc.).

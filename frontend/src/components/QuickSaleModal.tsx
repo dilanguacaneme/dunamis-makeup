@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   ShoppingBag,
@@ -11,7 +11,18 @@ import {
   Clock,
   AlertTriangle,
 } from 'lucide-react';
-import type { Producto, FacturaInput, EstadoPagoFactura } from '../types';
+import type { Producto, FacturaInput, EstadoPagoFactura, MedioPago } from '../types';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { formatCOP } from '../utils/formatters';
+
+const MEDIOS_PAGO_OPCIONES: ReadonlyArray<{ value: MedioPago; label: string }> = [
+  { value: 'EFECTIVO', label: 'Efectivo' },
+  { value: 'TRANSFERENCIA', label: 'Transferencia bancaria' },
+  { value: 'NEQUI', label: 'Nequi' },
+  { value: 'DAVIPLATA', label: 'Daviplata' },
+  { value: 'TARJETA', label: 'Tarjeta débito/crédito' },
+  { value: 'OTRO', label: 'Otro medio' },
+];
 
 interface QuickSaleModalProps {
   isOpen: boolean;
@@ -31,14 +42,12 @@ export const QuickSaleModal: React.FC<QuickSaleModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <QuickSaleModalContent
-        products={products}
-        onClose={onClose}
-        onSaleSuccess={onSaleSuccess}
-        isDemo={isDemo}
-      />
-    </div>
+    <QuickSaleModalContent
+      products={products}
+      onClose={onClose}
+      onSaleSuccess={onSaleSuccess}
+      isDemo={isDemo}
+    />
   );
 };
 
@@ -74,17 +83,19 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
   // Payment state
   const [estadoPago, setEstadoPago] = useState<EstadoPagoFactura>('PAGADA');
   const [abonoParcialMonto, setAbonoParcialMonto] = useState<number | ''>('');
+  const [medioPagoInicial, setMedioPagoInicial] = useState<MedioPago>('EFECTIVO');
+  const [notasPago, setNotasPago] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
 
-  const formatCOP = (val: number) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
+  useAccessibleModal({
+    isOpen: true,
+    onClose,
+    disabled: isSubmitting,
+    containerRef: modalRef,
+  });
 
   const handleAddItem = () => {
     const unusedProduct = availableProducts.find(
@@ -106,8 +117,9 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
   };
 
   const handleUpdateItemQty = (index: number, qty: number) => {
+    const safeQty = Number.isFinite(qty) ? Math.max(1, qty) : 1;
     setItems((prev) =>
-      prev.map((item, i) => (i === index ? { ...item, cantidad: Math.max(1, qty) } : item))
+      prev.map((item, i) => (i === index ? { ...item, cantidad: safeQty } : item))
     );
   };
 
@@ -123,9 +135,9 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
       ? totalFactura
       : estadoPago === 'PENDIENTE'
       ? 0
-      : typeof abonoParcialMonto === 'number'
+      : typeof abonoParcialMonto === 'number' && Number.isFinite(abonoParcialMonto)
       ? abonoParcialMonto
-      : Math.round(totalFactura / 2);
+      : 0;
 
   const saldoPendienteCalculado = Math.max(0, totalFactura - valorAbonadoCalculado);
 
@@ -144,20 +156,33 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
       return;
     }
 
-    // Verify all items are valid and have sufficient stock
+    // Consolidate requested quantities per productoId before validating stock
+    const requestedQuantities = new Map<number, number>();
     for (const item of items) {
       const prod = products.find((p) => p.id === item.productId);
       if (!prod) {
         setError('Uno de los productos seleccionados no es válido.');
         return;
       }
-      if (item.cantidad <= 0) {
+      if (!Number.isFinite(item.cantidad) || item.cantidad <= 0) {
         setError(`La cantidad para "${prod.nombre}" debe ser mayor a cero.`);
         return;
       }
-      if (item.cantidad > prod.cantidad) {
+      requestedQuantities.set(
+        item.productId,
+        (requestedQuantities.get(item.productId) ?? 0) + item.cantidad
+      );
+    }
+
+    for (const [productId, totalRequested] of requestedQuantities.entries()) {
+      const prod = products.find((p) => p.id === productId);
+      if (!prod) {
+        setError('Uno de los productos seleccionados no es válido.');
+        return;
+      }
+      if (totalRequested > prod.cantidad) {
         setError(
-          `Stock insuficiente para "${prod.nombre}". Existencias actuales: ${prod.cantidad} uds.`
+          `Stock insuficiente para "${prod.nombre}". Solicitado: ${totalRequested} uds., existencias actuales: ${prod.cantidad} uds.`
         );
         return;
       }
@@ -165,7 +190,7 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
 
     // Validate partial payment amount if chosen
     if (estadoPago === 'PARCIAL' || estadoPago === 'ABONO_PARCIAL') {
-      if (valorAbonadoCalculado <= 0) {
+      if (abonoParcialMonto === '' || valorAbonadoCalculado <= 0) {
         setError('El valor abonado debe ser mayor a cero. Para ventas sin anticipo elige "Pendiente".');
         return;
       }
@@ -175,8 +200,15 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
       }
     }
 
+    const cleanNotasPago = notasPago.trim();
+    if (estadoPago !== 'PENDIENTE' && cleanNotasPago.length > 255) {
+      setError('Las notas de pago no pueden superar los 255 caracteres.');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
+      const isPaymentRecorded = estadoPago !== 'PENDIENTE';
       const facturaPayload: FacturaInput = {
         cliente: cleanCliente,
         telefonoCliente: telefonoCliente.trim() || undefined,
@@ -186,13 +218,27 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
         })),
         estadoPago,
         valorAbonado: valorAbonadoCalculado,
-        medioPagoInicial: 'EFECTIVO',
+        ...(isPaymentRecorded
+          ? {
+              medioPagoInicial,
+              ...(cleanNotasPago ? { notasPago: cleanNotasPago } : {}),
+            }
+          : {}),
       };
 
       await onSaleSuccess(facturaPayload);
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Error al emitir la factura.');
+    } catch (err: unknown) {
+      const errMessage =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' &&
+            err !== null &&
+            'message' in err &&
+            typeof (err as { message?: unknown }).message === 'string'
+          ? (err as { message: string }).message
+          : '';
+      setError(errMessage || 'Error al emitir la factura.');
     } finally {
       setIsSubmitting(false);
     }
@@ -200,13 +246,21 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
 
   return (
     <div
-      className="modal-content"
-      onClick={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sale-modal-title"
-      style={{ maxWidth: '640px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+      className="modal-backdrop"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
     >
+      <div
+        ref={modalRef}
+        className="modal-content"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sale-modal-title"
+        tabIndex={-1}
+        style={{ maxWidth: '640px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+      >
       {/* Header */}
       <div
         style={{
@@ -251,7 +305,14 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
             </span>
           </div>
         </div>
-        <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '0.4rem' }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={onClose}
+          disabled={isSubmitting}
+          aria-label="Cerrar modal de venta rápida"
+          style={{ padding: '0.4rem' }}
+        >
           <X size={18} />
         </button>
       </div>
@@ -323,9 +384,9 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
               marginBottom: '0.65rem',
             }}
           >
-            <label className="form-label" style={{ marginBottom: 0 }}>
+            <span className="form-label" style={{ marginBottom: 0 }}>
               Referencias cosméticas a facturar
-            </label>
+            </span>
             {availableProducts.length > items.length && (
               <button
                 type="button"
@@ -361,6 +422,8 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                   <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                     <div style={{ flex: 1 }}>
                       <select
+                        id={`sale-item-product-${idx}`}
+                        aria-label={`Producto línea ${idx + 1}`}
                         className="form-select"
                         value={item.productId}
                         onChange={(e) => handleUpdateItemProduct(idx, Number(e.target.value))}
@@ -383,6 +446,7 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                         type="button"
                         className="btn-ghost"
                         onClick={() => handleRemoveItem(idx)}
+                        aria-label={`Quitar producto línea ${idx + 1} de la factura`}
                         style={{ padding: '0.35rem', color: 'var(--color-crimson)' }}
                         title="Quitar de la factura"
                       >
@@ -404,8 +468,10 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span>Cantidad:</span>
+                      <label htmlFor={`sale-item-qty-${idx}`}>Cantidad:</label>
                       <input
+                        id={`sale-item-qty-${idx}`}
+                        aria-label={`Cantidad línea ${idx + 1}`}
                         type="number"
                         min="1"
                         max={maxUnits}
@@ -444,12 +510,14 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
         >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.75rem' }}>
               <CreditCard size={16} color="var(--color-rosewood)" />
-              <label className="form-label" style={{ marginBottom: 0 }}>
+              <span id="sale-payment-status-label" className="form-label" style={{ marginBottom: 0 }}>
                 Estado y modalidad de pago de la venta
-              </label>
+              </span>
             </div>
 
             <div
+              role="group"
+              aria-labelledby="sale-payment-status-label"
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
@@ -567,11 +635,17 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                       id="abono-parcial-input"
                       type="number"
                       min="1"
-                      max={totalFactura - 1}
+                      max={totalFactura > 1 ? totalFactura - 1 : undefined}
                       value={abonoParcialMonto}
-                      onChange={(e) =>
-                        setAbonoParcialMonto(e.target.value === '' ? '' : Number(e.target.value))
-                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setAbonoParcialMonto('');
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        setAbonoParcialMonto(Number.isFinite(parsed) ? parsed : '');
+                      }}
                       placeholder="Monto de abono"
                       className="form-input"
                       style={{ width: '8.5rem', padding: '0.3rem 0.5rem', fontSize: '0.85rem' }}
@@ -584,6 +658,57 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
                   <span style={{ color: 'var(--color-crimson)', fontWeight: 700 }}>
                     Saldo pendiente: {formatCOP(saldoPendienteCalculado)}
                   </span>
+                </div>
+              </div>
+            )}
+
+            {/* Payment method and optional payment notes when payment is made */}
+            {estadoPago !== 'PENDIENTE' && (
+              <div
+                style={{
+                  marginTop: '0.85rem',
+                  paddingTop: '0.85rem',
+                  borderTop: '1px solid var(--color-border)',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                  gap: '0.75rem',
+                }}
+              >
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="sale-medio-pago" style={{ fontSize: '0.8rem' }}>
+                    Medio de pago
+                  </label>
+                  <select
+                    id="sale-medio-pago"
+                    className="form-select"
+                    value={medioPagoInicial}
+                    onChange={(e) => setMedioPagoInicial(e.target.value as MedioPago)}
+                    style={{ fontSize: '0.85rem' }}
+                  >
+                    {MEDIOS_PAGO_OPCIONES.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="sale-notas-pago" style={{ fontSize: '0.8rem' }}>
+                    Notas de pago{' '}
+                    <span style={{ color: 'var(--color-text-subtle)', fontWeight: 400 }}>(Opcional)</span>
+                  </label>
+                  <input
+                    id="sale-notas-pago"
+                    type="text"
+                    className="form-input"
+                    value={notasPago}
+                    onChange={(e) => setNotasPago(e.target.value.slice(0, 255))}
+                    placeholder="Ej. Comprobante Nequi #84930"
+                    maxLength={255}
+                    style={{ fontSize: '0.85rem' }}
+                  />
+                  <span className="form-hint">{notasPago.length}/255 caracteres</span>
                 </div>
               </div>
             )}
@@ -640,6 +765,7 @@ const QuickSaleModalContent: React.FC<QuickSaleModalContentProps> = ({
           </button>
         </div>
       </form>
+      </div>
     </div>
   );
 };

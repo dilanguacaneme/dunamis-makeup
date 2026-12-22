@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useMemo, useCallback } from 'react';
 import { inventoryApi, ApiError } from './services/api';
+import { useDebouncedValue } from './hooks/useDebouncedValue';
+import { PaginationControls } from './components/PaginationControls';
 import type {
   Producto,
   ProductoInput,
@@ -24,21 +26,42 @@ import { ProductToolbar } from './components/ProductToolbar';
 import { ProductTable } from './components/ProductTable';
 import { ProductGrid } from './components/ProductGrid';
 import { LowStockDrawer } from './components/LowStockDrawer';
-import { ProductModal } from './components/ProductModal';
-import { QuickSaleModal } from './components/QuickSaleModal';
 import { LoginScreen } from './components/LoginScreen';
-import { InvoiceHistoryView } from './components/InvoiceHistoryView';
-import { InvoiceDetailModal } from './components/InvoiceDetailModal';
-import { MonthlySalesView } from './components/MonthlySalesView';
-import { BrandManagementModal } from './components/BrandManagementModal';
-import { CategoryManagementModal } from './components/CategoryManagementModal';
-import { BrandManagementView } from './components/BrandManagementView';
-import { CategoryManagementView } from './components/CategoryManagementView';
 import { TableSkeleton, EmptyState, ErrorBanner, DeleteConfirmModal, DemoNoticeBanner } from './components/StateViews';
 import { ToastContainer } from './components/ToastContainer';
 import { DEMO_ADMIN_USER, DEMO_SELLER_USER, demoStore } from './services/demoData';
 import { Sparkles } from 'lucide-react';
 import './styles/theme.css';
+
+const ITEMS_PER_PAGE = 24;
+
+const InvoiceHistoryView = React.lazy(() =>
+  import('./components/InvoiceHistoryView').then((m) => ({ default: m.InvoiceHistoryView }))
+);
+const MonthlySalesView = React.lazy(() =>
+  import('./components/MonthlySalesView').then((m) => ({ default: m.MonthlySalesView }))
+);
+const BrandManagementView = React.lazy(() =>
+  import('./components/BrandManagementView').then((m) => ({ default: m.BrandManagementView }))
+);
+const CategoryManagementView = React.lazy(() =>
+  import('./components/CategoryManagementView').then((m) => ({ default: m.CategoryManagementView }))
+);
+const ProductModal = React.lazy(() =>
+  import('./components/ProductModal').then((m) => ({ default: m.ProductModal }))
+);
+const QuickSaleModal = React.lazy(() =>
+  import('./components/QuickSaleModal').then((m) => ({ default: m.QuickSaleModal }))
+);
+const InvoiceDetailModal = React.lazy(() =>
+  import('./components/InvoiceDetailModal').then((m) => ({ default: m.InvoiceDetailModal }))
+);
+const BrandManagementModal = React.lazy(() =>
+  import('./components/BrandManagementModal').then((m) => ({ default: m.BrandManagementModal }))
+);
+const CategoryManagementModal = React.lazy(() =>
+  import('./components/CategoryManagementModal').then((m) => ({ default: m.CategoryManagementModal }))
+);
 
 export const App: React.FC = () => {
   // Authentication & Session State
@@ -72,6 +95,8 @@ export const App: React.FC = () => {
   const [selectedStockFilter, setSelectedStockFilter] = useState<FilterStock>('TODOS');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [updatingStockId, setUpdatingStockId] = useState<number | null>(null);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 220);
 
   // Modals & Panels
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -142,13 +167,12 @@ export const App: React.FC = () => {
       // Fetch datasets in parallel
       const [prods, total, lowStock, brandsList, categoriesList, invoicesList] = await Promise.all([
         inventoryApi.getProducts(currentDemoState, wantInactivos),
-        inventoryApi.getTotalInventory(currentDemoState),
+        activeUser.role === 'ADMIN'
+          ? inventoryApi.getTotalInventory(currentDemoState)
+          : Promise.resolve(0),
         inventoryApi.getLowStockProducts(currentDemoState),
         inventoryApi.getBrands(currentDemoState),
-        inventoryApi.getCategories(currentDemoState).catch((catErr) => {
-          console.warn('Categorías no disponibles en el backend remoto aún, usando catálogo base:', catErr);
-          return demoStore.getCategories();
-        }),
+        inventoryApi.getCategories(currentDemoState),
         inventoryApi.getInvoices(currentDemoState, activeUser.role, activeUser.username),
       ]);
 
@@ -162,6 +186,7 @@ export const App: React.FC = () => {
       if (!currentDemoState) {
         setBackendOnline(true);
       }
+      setCurrentPage(1);
     } catch (err: any) {
       console.error('Error fetching data:', err);
       if (err instanceof ApiError && err.status === 401) {
@@ -172,6 +197,57 @@ export const App: React.FC = () => {
       }
     } finally {
       setIsLoading(false);
+    }
+  }, [user, showInactiveProducts]);
+
+  // Selective refresh for inventory mutations (avoids re-fetching health, brands, categories, and optionally invoices)
+  const refreshInventorySlice = useCallback(async (
+    currentDemoState: boolean,
+    currentUser?: Usuario | null,
+    incluirInactivosOverride?: boolean,
+    includeInvoices = false
+  ) => {
+    const activeUser = currentUser !== undefined ? currentUser : user;
+    if (!activeUser) {
+      return;
+    }
+
+    const wantInactivos = activeUser.role === 'ADMIN'
+      ? (incluirInactivosOverride !== undefined ? incluirInactivosOverride : showInactiveProducts)
+      : false;
+
+    setError(null);
+
+    try {
+      const [prods, total, lowStock, invoicesList] = await Promise.all([
+        inventoryApi.getProducts(currentDemoState, wantInactivos),
+        activeUser.role === 'ADMIN'
+          ? inventoryApi.getTotalInventory(currentDemoState)
+          : Promise.resolve(0),
+        inventoryApi.getLowStockProducts(currentDemoState),
+        includeInvoices
+          ? inventoryApi.getInvoices(currentDemoState, activeUser.role, activeUser.username)
+          : Promise.resolve(null),
+      ]);
+
+      setProducts(prods);
+      setTotalInventory(total);
+      setLowStockProducts(lowStock);
+      if (invoicesList !== null) {
+        setInvoices(invoicesList);
+      }
+
+      if (!currentDemoState) {
+        setBackendOnline(true);
+      }
+    } catch (err: any) {
+      console.error('Error refreshing inventory slice:', err);
+      if (err instanceof ApiError && err.status === 401) {
+        setUser(null);
+        setError('Tu sesión ha expirado. Por favor inicia sesión nuevamente.');
+      } else {
+        setError(err.message || 'Error al comunicarse con el servidor.');
+      }
     }
   }, [user, showInactiveProducts]);
 
@@ -352,7 +428,11 @@ export const App: React.FC = () => {
       setTotalInventory(0);
       setLowStockProducts([]);
       setBrands([]);
+      setCategories([]);
       setInvoices([]);
+      setActiveTab('inventory');
+      setShowInactiveProducts(false);
+      setCurrentPage(1);
       addToast('info', 'Sesión Finalizada', 'Has cerrado sesión correctamente.');
     }
   };
@@ -424,7 +504,7 @@ export const App: React.FC = () => {
       await inventoryApi.createProduct(input, isDemo);
       addToast('success', 'Producto Registrado', `Se añadió "${input.nombre}" al inventario.`);
     }
-    await loadData(isDemo, user);
+    await refreshInventorySlice(isDemo, user);
   };
 
   const handleQuickAdjustStock = async (id: number, newCantidad: number) => {
@@ -432,7 +512,7 @@ export const App: React.FC = () => {
     try {
       setUpdatingStockId(id);
       await inventoryApi.updateProduct(id, { cantidad: newCantidad }, isDemo);
-      await loadData(isDemo, user);
+      await refreshInventorySlice(isDemo, user);
     } catch (err: any) {
       addToast('error', 'Error de Stock', err.message || 'No se pudo actualizar la cantidad.');
     } finally {
@@ -445,7 +525,7 @@ export const App: React.FC = () => {
     try {
       await inventoryApi.deleteProduct(deletingProduct.id, isDemo);
       addToast('info', 'Producto Desactivado', `Se desactivó "${deletingProduct.nombre}" del inventario visible.`);
-      await loadData(isDemo, user);
+      await refreshInventorySlice(isDemo, user);
     } catch (err: any) {
       addToast('error', 'Error al Eliminar', err.message || 'No se pudo borrar el producto.');
     }
@@ -453,7 +533,8 @@ export const App: React.FC = () => {
 
   const handleToggleMostrarInactivos = async (mostrar: boolean) => {
     setShowInactiveProducts(mostrar);
-    await loadData(isDemo, user, mostrar);
+    setCurrentPage(1);
+    await refreshInventorySlice(isDemo, user, mostrar);
   };
 
   const handleReactivateProduct = async (product: Producto) => {
@@ -464,7 +545,7 @@ export const App: React.FC = () => {
         'Producto Reactivado',
         `Se reactivó exitosamente "${product.nombre}" en el catálogo activo.`
       );
-      await loadData(isDemo, user);
+      await refreshInventorySlice(isDemo, user);
     } catch (err: any) {
       addToast('error', 'Error de Reactivación', err.message || 'No se pudo reactivar el producto.');
     }
@@ -480,7 +561,7 @@ export const App: React.FC = () => {
         'Reabastecimiento Registrado',
         `Se añadieron ${additionalQty} unidades a "${product.nombre}". Stock actual: ${newStock} uds.`
       );
-      await loadData(isDemo, user);
+      await refreshInventorySlice(isDemo, user);
     } catch (err: any) {
       addToast('error', 'Error de Reabastecimiento', err.message || 'No se pudo actualizar el stock.');
     }
@@ -494,15 +575,15 @@ export const App: React.FC = () => {
       'Factura Emitida',
       `Factura #${res.id} generada para "${res.cliente}". Existencias descontadas automáticamente.`
     );
-    await loadData(isDemo, user);
+    await refreshInventorySlice(isDemo, user, undefined, true);
   };
 
   // Filtered products calculation
   const filteredProducts = useMemo(() => {
     return products.filter((prod) => {
       // 1. Search query (name, id, or brand name)
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
+      if (debouncedSearchQuery.trim()) {
+        const query = debouncedSearchQuery.toLowerCase().trim();
         const matchesName = prod.nombre.toLowerCase().includes(query);
         const matchesId = prod.id.toString().includes(query);
         const matchesBrand = prod.marca?.nombre?.toLowerCase().includes(query) ?? false;
@@ -536,7 +617,14 @@ export const App: React.FC = () => {
 
       return true;
     });
-  }, [products, searchQuery, selectedCategory, selectedBrand, selectedStockFilter]);
+  }, [products, debouncedSearchQuery, selectedCategory, selectedBrand, selectedStockFilter]);
+
+  const totalProductPages = Math.max(1, Math.ceil(filteredProducts.length / ITEMS_PER_PAGE));
+  const safeProductPage = Math.min(Math.max(1, currentPage), totalProductPages);
+  const paginatedProducts = useMemo(() => {
+    const start = (safeProductPage - 1) * ITEMS_PER_PAGE;
+    return filteredProducts.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredProducts, safeProductPage]);
 
   // Loading initial auth gate
   if (isAuthChecking) {
@@ -663,20 +751,33 @@ export const App: React.FC = () => {
               <InventoryStatusBar
                 totalInventory={totalInventory}
                 totalSKUs={products.length}
+                showFinancialSummary={user.role === 'ADMIN'}
               />
 
               {/* Consolidated single ordered group of controls */}
               <ProductToolbar
                 searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
+                onSearchChange={(q) => {
+                  setSearchQuery(q);
+                  setCurrentPage(1);
+                }}
                 selectedBrand={selectedBrand}
-                onSelectBrand={setSelectedBrand}
+                onSelectBrand={(b) => {
+                  setSelectedBrand(b);
+                  setCurrentPage(1);
+                }}
                 brands={brands}
                 categories={categories}
                 selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
+                onSelectCategory={(c) => {
+                  setSelectedCategory(c);
+                  setCurrentPage(1);
+                }}
                 selectedStockFilter={selectedStockFilter}
-                onSelectStockFilter={setSelectedStockFilter}
+                onSelectStockFilter={(s) => {
+                  setSelectedStockFilter(s);
+                  setCurrentPage(1);
+                }}
                 viewMode={viewMode}
                 onToggleViewMode={setViewMode}
                 onOpenCreateModal={isAdmin ? handleOpenCreateModal : undefined}
@@ -721,29 +822,41 @@ export const App: React.FC = () => {
                           setSelectedBrand('TODAS');
                           setSelectedCategory('TODAS');
                           setSelectedStockFilter('TODOS');
+                          setCurrentPage(1);
                         }
                   }
                 />
-              ) : viewMode === 'table' ? (
-                <ProductTable
-                  products={filteredProducts}
-                  onEdit={handleOpenEditModal}
-                  onDelete={(prod) => setDeletingProduct(prod)}
-                  onQuickAdjustStock={handleQuickAdjustStock}
-                  updatingStockId={updatingStockId}
-                  isAdmin={isAdmin}
-                  onReactivate={handleReactivateProduct}
-                />
               ) : (
-                <ProductGrid
-                  products={filteredProducts}
-                  onEdit={handleOpenEditModal}
-                  onDelete={(prod) => setDeletingProduct(prod)}
-                  onQuickAdjustStock={handleQuickAdjustStock}
-                  updatingStockId={updatingStockId}
-                  isAdmin={isAdmin}
-                  onReactivate={handleReactivateProduct}
-                />
+                <>
+                  {viewMode === 'table' ? (
+                    <ProductTable
+                      products={paginatedProducts}
+                      onEdit={handleOpenEditModal}
+                      onDelete={(prod) => setDeletingProduct(prod)}
+                      onQuickAdjustStock={handleQuickAdjustStock}
+                      updatingStockId={updatingStockId}
+                      isAdmin={isAdmin}
+                      onReactivate={handleReactivateProduct}
+                    />
+                  ) : (
+                    <ProductGrid
+                      products={paginatedProducts}
+                      onEdit={handleOpenEditModal}
+                      onDelete={(prod) => setDeletingProduct(prod)}
+                      onQuickAdjustStock={handleQuickAdjustStock}
+                      updatingStockId={updatingStockId}
+                      isAdmin={isAdmin}
+                      onReactivate={handleReactivateProduct}
+                    />
+                  )}
+                  <PaginationControls
+                    currentPage={safeProductPage}
+                    totalItems={filteredProducts.length}
+                    pageSize={ITEMS_PER_PAGE}
+                    onPageChange={setCurrentPage}
+                    itemLabel="productos"
+                  />
+                </>
               )}
             </>
           )}
@@ -751,13 +864,15 @@ export const App: React.FC = () => {
           {/* TAB 2: Categories Management View */}
           {activeTab === 'categories' && (
             isAdmin ? (
-              <CategoryManagementView
-                categories={categories}
-                onCreateCategory={handleCreateCategory}
-                onUpdateCategory={handleUpdateCategory}
-                onRefreshCategories={handleRefreshCategories}
-                isAdmin={isAdmin}
-              />
+              <Suspense fallback={<TableSkeleton />}>
+                <CategoryManagementView
+                  categories={categories}
+                  onCreateCategory={handleCreateCategory}
+                  onUpdateCategory={handleUpdateCategory}
+                  onRefreshCategories={handleRefreshCategories}
+                  isAdmin={isAdmin}
+                />
+              </Suspense>
             ) : (
               <EmptyState
                 title="Acceso Restringido"
@@ -771,13 +886,15 @@ export const App: React.FC = () => {
           {/* TAB 3: Brand Management View */}
           {activeTab === 'brands' && (
             isAdmin ? (
-              <BrandManagementView
-                brands={brands}
-                onCreateBrand={handleCreateBrand}
-                onUpdateBrand={handleUpdateBrand}
-                onRefreshBrands={handleRefreshBrands}
-                isAdmin={isAdmin}
-              />
+              <Suspense fallback={<TableSkeleton />}>
+                <BrandManagementView
+                  brands={brands}
+                  onCreateBrand={handleCreateBrand}
+                  onUpdateBrand={handleUpdateBrand}
+                  onRefreshBrands={handleRefreshBrands}
+                  isAdmin={isAdmin}
+                />
+              </Suspense>
             ) : (
               <EmptyState
                 title="Acceso Restringido"
@@ -790,23 +907,27 @@ export const App: React.FC = () => {
 
           {/* TAB 4: Invoice History & Sales View */}
           {activeTab === 'invoices' && (
-            <InvoiceHistoryView
-              invoices={invoices}
-              isLoading={isLoading}
-              user={user}
-              onOpenSaleModal={() => setIsSaleModalOpen(true)}
-              onViewInvoiceDetails={(invoiceId) => setViewingInvoiceId(invoiceId)}
-            />
+            <Suspense fallback={<TableSkeleton />}>
+              <InvoiceHistoryView
+                invoices={invoices}
+                isLoading={isLoading}
+                user={user}
+                onOpenSaleModal={() => setIsSaleModalOpen(true)}
+                onViewInvoiceDetails={(invoiceId) => setViewingInvoiceId(invoiceId)}
+              />
+            </Suspense>
           )}
 
           {/* TAB 5: Monthly Sales Report View */}
           {activeTab === 'monthly-sales' && (
-            <MonthlySalesView
-              invoices={invoices}
-              isLoading={isLoading}
-              isDemo={isDemo}
-              onViewInvoiceDetails={(invoiceId) => setViewingInvoiceId(invoiceId)}
-            />
+            <Suspense fallback={<TableSkeleton />}>
+              <MonthlySalesView
+                invoices={invoices}
+                isLoading={isLoading}
+                isDemo={isDemo}
+                onViewInvoiceDetails={(invoiceId) => setViewingInvoiceId(invoiceId)}
+              />
+            </Suspense>
           )}
         </main>
       </div>
@@ -821,59 +942,75 @@ export const App: React.FC = () => {
       />
 
       {/* Product Create / Edit Modal */}
-      <ProductModal
-        isOpen={isProductModalOpen}
-        onClose={() => setIsProductModalOpen(false)}
-        onSubmit={handleSaveProduct}
-        editingProduct={editingProduct}
-        brands={brands}
-        categories={categories}
-        onOpenBrandManagement={isAdmin ? () => setIsBrandModalOpen(true) : undefined}
-        onOpenCategoryManagement={isAdmin ? () => setIsCategoryModalOpen(true) : undefined}
-        isAdmin={isAdmin}
-      />
+      <Suspense fallback={null}>
+        {isProductModalOpen && (
+          <ProductModal
+            isOpen={isProductModalOpen}
+            onClose={() => setIsProductModalOpen(false)}
+            onSubmit={handleSaveProduct}
+            editingProduct={editingProduct}
+            brands={brands}
+            categories={categories}
+            onOpenBrandManagement={isAdmin ? () => setIsBrandModalOpen(true) : undefined}
+            onOpenCategoryManagement={isAdmin ? () => setIsCategoryModalOpen(true) : undefined}
+            isAdmin={isAdmin}
+          />
+        )}
+      </Suspense>
 
       {/* Quick Sale / Create Invoice Modal (Preserved base checkout) */}
-      <QuickSaleModal
-        isOpen={isSaleModalOpen}
-        onClose={() => setIsSaleModalOpen(false)}
-        products={products}
-        onSaleSuccess={handleQuickSale}
-        isDemo={isDemo}
-      />
+      <Suspense fallback={null}>
+        {isSaleModalOpen && (
+          <QuickSaleModal
+            isOpen={isSaleModalOpen}
+            onClose={() => setIsSaleModalOpen(false)}
+            products={products}
+            onSaleSuccess={handleQuickSale}
+            isDemo={isDemo}
+          />
+        )}
+      </Suspense>
 
       {/* Invoice Detail & Print Modal */}
-      <InvoiceDetailModal
-        invoiceId={viewingInvoiceId}
-        onClose={() => setViewingInvoiceId(null)}
-        isDemo={isDemo}
-        currentUser={user}
-        onInvoiceUpdated={() => loadData(isDemo, user)}
-      />
+      <Suspense fallback={null}>
+        {viewingInvoiceId !== null && (
+          <InvoiceDetailModal
+            invoiceId={viewingInvoiceId}
+            onClose={() => setViewingInvoiceId(null)}
+            isDemo={isDemo}
+            currentUser={user}
+            onInvoiceUpdated={() => refreshInventorySlice(isDemo, user, undefined, true)}
+          />
+        )}
+      </Suspense>
 
       {/* Admin-only Brand Management Modal (retained for modal triggers from ProductModal) */}
-      {isAdmin && (
-        <BrandManagementModal
-          isOpen={isBrandModalOpen}
-          onClose={() => setIsBrandModalOpen(false)}
-          brands={brands}
-          onCreateBrand={handleCreateBrand}
-          onUpdateBrand={handleUpdateBrand}
-          onRefreshBrands={handleRefreshBrands}
-        />
-      )}
+      <Suspense fallback={null}>
+        {isAdmin && isBrandModalOpen && (
+          <BrandManagementModal
+            isOpen={isBrandModalOpen}
+            onClose={() => setIsBrandModalOpen(false)}
+            brands={brands}
+            onCreateBrand={handleCreateBrand}
+            onUpdateBrand={handleUpdateBrand}
+            onRefreshBrands={handleRefreshBrands}
+          />
+        )}
+      </Suspense>
 
       {/* Admin-only Category Management Modal */}
-      {isAdmin && (
-        <CategoryManagementModal
-          isOpen={isCategoryModalOpen}
-          onClose={() => setIsCategoryModalOpen(false)}
-          categories={categories}
-          onCreateCategory={handleCreateCategory}
-          onUpdateCategory={handleUpdateCategory}
-          onRefreshCategories={handleRefreshCategories}
-        />
-      )}
+      <Suspense fallback={null}>
+        {isAdmin && isCategoryModalOpen && (
+          <CategoryManagementModal
+            isOpen={isCategoryModalOpen}
+            onClose={() => setIsCategoryModalOpen(false)}
+            categories={categories}
+            onCreateCategory={handleCreateCategory}
+            onUpdateCategory={handleUpdateCategory}
+            onRefreshCategories={handleRefreshCategories}
+          />
+        )}
+      </Suspense>
 
       {/* Delete Confirmation Modal */}
       <DeleteConfirmModal

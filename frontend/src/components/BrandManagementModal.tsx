@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X, Tag, Plus, Edit2, Check, Ban, AlertCircle } from 'lucide-react';
 import type { Marca, MarcaInput } from '../types';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface BrandManagementModalProps {
   isOpen: boolean;
@@ -22,15 +24,13 @@ export const BrandManagementModal: React.FC<BrandManagementModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <BrandManagementModalContent
-        brands={brands}
-        onClose={onClose}
-        onCreateBrand={onCreateBrand}
-        onUpdateBrand={onUpdateBrand}
-        onRefreshBrands={onRefreshBrands}
-      />
-    </div>
+    <BrandManagementModalContent
+      brands={brands}
+      onClose={onClose}
+      onCreateBrand={onCreateBrand}
+      onUpdateBrand={onUpdateBrand}
+      onRefreshBrands={onRefreshBrands}
+    />
   );
 };
 
@@ -55,6 +55,15 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
   const [filterMode, setFilterMode] = useState<'activas' | 'todas'>('activas');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingDeactivate, setPendingDeactivate] = useState<Marca | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useAccessibleModal({
+    isOpen: true,
+    onClose,
+    disabled: isSubmitting || !!pendingDeactivate,
+    containerRef: modalRef,
+  });
 
   const handleFilterChange = async (mode: 'activas' | 'todas') => {
     setFilterMode(mode);
@@ -112,18 +121,23 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
     }
   };
 
-  const handleDeactivate = async (brand: Marca) => {
+  const handleDeactivate = (brand: Marca) => {
     setError(null);
-    if (!window.confirm(`¿Estás segura de desactivar la marca "${brand.nombre}"?`)) {
-      return;
-    }
+    setPendingDeactivate(brand);
+  };
+
+  const handleConfirmDeactivate = async () => {
+    if (!pendingDeactivate) return;
+    setError(null);
 
     try {
       setIsSubmitting(true);
-      await onUpdateBrand(brand.id, { activa: false });
+      await onUpdateBrand(pendingDeactivate.id, { activa: false });
       await onRefreshBrands(filterMode === 'todas');
+      setPendingDeactivate(null);
     } catch (err: any) {
       setError(err.message || 'Error al desactivar la marca.');
+      setPendingDeactivate(null);
     } finally {
       setIsSubmitting(false);
     }
@@ -143,14 +157,23 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
   };
 
   return (
-    <div
-      className="modal-content"
-      onClick={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="brand-management-title"
-      style={{ maxWidth: '580px' }}
-    >
+    <>
+      <div
+        className="modal-backdrop"
+        onClick={() => {
+          if (!isSubmitting && !pendingDeactivate) onClose();
+        }}
+      >
+        <div
+          ref={modalRef}
+          className="modal-content"
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="brand-management-title"
+          tabIndex={-1}
+          style={{ maxWidth: '580px' }}
+        >
       {/* Header */}
       <div
         style={{
@@ -190,11 +213,18 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
               Gestión de Marcas
             </h2>
             <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-              Superficie exclusiva para administradoras (POST /marcas · PATCH /marcas/&#123;id&#125;)
+              Superficie exclusiva para administradoras del catálogo
             </span>
           </div>
         </div>
-        <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '0.4rem' }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={onClose}
+          disabled={isSubmitting}
+          aria-label="Cerrar gestión de marcas"
+          style={{ padding: '0.4rem' }}
+        >
           <X size={18} />
         </button>
       </div>
@@ -365,6 +395,7 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
                           className="form-input"
                           value={editingBrandName}
                           onChange={(e) => setEditingBrandName(e.target.value)}
+                          aria-label={`Nuevo nombre para ${brand.nombre}`}
                           style={{ padding: '0.35rem 0.65rem', fontSize: '0.85rem' }}
                           autoFocus
                           disabled={isSubmitting}
@@ -375,6 +406,7 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
                           className="btn-primary"
                           onClick={() => handleSaveRename(brand.id)}
                           disabled={isSubmitting || !editingBrandName.trim()}
+                          aria-label={`Guardar nombre de ${brand.nombre}`}
                           style={{ padding: '0.35rem 0.65rem', fontSize: '0.8rem' }}
                           title="Guardar nombre"
                         >
@@ -384,6 +416,7 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
                           type="button"
                           className="btn-ghost"
                           onClick={() => setEditingBrandId(null)}
+                          aria-label="Cancelar edición de marca"
                           style={{ padding: '0.35rem', fontSize: '0.8rem' }}
                           title="Cancelar edición"
                         >
@@ -479,11 +512,28 @@ const BrandManagementModalContent: React.FC<BrandManagementModalContentProps> = 
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={isSubmitting}>
             Cerrar
           </button>
         </div>
       </div>
-    </div>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        isOpen={pendingDeactivate !== null}
+        title="Desactivar Marca"
+        message={`¿Estás segura de desactivar la marca "${pendingDeactivate?.nombre ?? ''}"?`}
+        detail="Los productos asociados conservarán su marca en el historial, pero no aparecerá disponible para nuevos registros."
+        confirmLabel="Sí, desactivar"
+        cancelLabel="Cancelar"
+        variant="warning"
+        isProcessing={isSubmitting}
+        onConfirm={handleConfirmDeactivate}
+        onCancel={() => {
+          if (!isSubmitting) setPendingDeactivate(null);
+        }}
+      />
+    </>
   );
 };

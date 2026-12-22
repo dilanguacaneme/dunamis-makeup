@@ -83,6 +83,8 @@ export interface DetalleFactura {
   id?: number;
   productoId?: number;
   productoNombre?: string;
+  productoTono?: string;
+  marcaNombre?: string | null;
   precioUnitario?: number;
   producto?: Producto;
   cantidad: number;

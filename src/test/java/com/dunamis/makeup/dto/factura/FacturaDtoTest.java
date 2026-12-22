@@ -152,9 +152,14 @@ class FacturaDtoTest {
         @Test
         @DisplayName("Debe mapear correctamente desde una entidad Factura con detalles y abonos")
         void testFromEntityCompleto() {
+            Marca marca = new Marca("Trendy");
+            marca.setId(3L);
+
             Producto prod = new Producto();
             prod.setId(5L);
             prod.setNombre("Rubor Compacto");
+            prod.setTono("02");
+            prod.setMarca(marca);
             prod.setPrecio(20000.0);
 
             DetalleFactura detalle = new DetalleFactura();
@@ -202,6 +207,8 @@ class FacturaDtoTest {
             assertEquals(101L, dDto.id());
             assertEquals(5L, dDto.productoId());
             assertEquals("Rubor Compacto", dDto.productoNombre());
+            assertEquals("02", dDto.productoTono());
+            assertEquals("Trendy", dDto.marcaNombre());
             assertEquals(20000.0, dDto.precioUnitario());
             assertEquals(2, dDto.cantidad());
             assertEquals(40000.0, dDto.subtotal());
@@ -275,6 +282,166 @@ class FacturaDtoTest {
         @DisplayName("Debe arrojar IllegalArgumentException ante valores no reconocidos")
         void testMapeoInvalido() {
             assertThrows(IllegalArgumentException.class, () -> EstadoPagoFactura.fromString("DESCONOCIDO"));
+        }
+    }
+
+    @Nested
+    @DisplayName("DetalleFacturaResponse - Tono, Marca y Tolerancia Defensiva (Spec 010 - RF-007)")
+    class DetalleFacturaResponseTests {
+
+        @Test
+        @DisplayName("Debe mapear productoTono y marcaNombre cuando producto y marca están presentes")
+        void testMapearTonoYMarca() {
+            Marca marca = new Marca("Ruby Rose");
+            marca.setId(7L);
+
+            Producto producto = new Producto();
+            producto.setId(15L);
+            producto.setNombre("Base Líquida");
+            producto.setTono("14");
+            producto.setMarca(marca);
+            producto.setPrecio(32000.0);
+
+            DetalleFactura detalle = new DetalleFactura();
+            detalle.setId(105L);
+            detalle.setProducto(producto);
+            detalle.setPrecioUnitario(32000.0);
+            detalle.setCantidad(1);
+            detalle.setSubtotal(32000.0);
+
+            DetalleFacturaResponse dto = DetalleFacturaResponse.fromEntity(detalle);
+
+            assertEquals(105L, dto.id());
+            assertEquals(15L, dto.productoId());
+            assertEquals("Base Líquida", dto.productoNombre());
+            assertEquals("14", dto.productoTono());
+            assertEquals("Ruby Rose", dto.marcaNombre());
+        }
+
+        @Test
+        @DisplayName("Debe usar NO_APLICA y null cuando tono es nulo o en blanco y marca es null")
+        void testFallbackTonoYMarcaNula() {
+            Producto productoTonoNulo = new Producto();
+            productoTonoNulo.setId(16L);
+            productoTonoNulo.setNombre("Agua Micelar");
+            productoTonoNulo.setTono(null);
+            productoTonoNulo.setMarca(null);
+            productoTonoNulo.setPrecio(22000.0);
+
+            DetalleFactura detalleTonoNulo = new DetalleFactura();
+            detalleTonoNulo.setId(106L);
+            detalleTonoNulo.setProducto(productoTonoNulo);
+            detalleTonoNulo.setPrecioUnitario(22000.0);
+            detalleTonoNulo.setCantidad(2);
+            detalleTonoNulo.setSubtotal(44000.0);
+
+            DetalleFacturaResponse dtoNulo = DetalleFacturaResponse.fromEntity(detalleTonoNulo);
+            assertEquals("NO_APLICA", dtoNulo.productoTono());
+            assertNull(dtoNulo.marcaNombre());
+
+            productoTonoNulo.setTono("   ");
+            DetalleFacturaResponse dtoBlanco = DetalleFacturaResponse.fromEntity(detalleTonoNulo);
+            assertEquals("NO_APLICA", dtoBlanco.productoTono());
+            assertNull(dtoBlanco.marcaNombre());
+        }
+
+        @Test
+        @DisplayName("Debe tolerar producto null sin lanzar NullPointerException")
+        void testToleranciaDefensivaProductoNulo() {
+            DetalleFactura detalle = new DetalleFactura();
+            detalle.setId(107L);
+            detalle.setProducto(null);
+            detalle.setPrecioUnitario(18000.0);
+            detalle.setCantidad(3);
+            detalle.setSubtotal(54000.0);
+
+            DetalleFacturaResponse dto = DetalleFacturaResponse.fromEntity(detalle);
+
+            assertEquals(107L, dto.id());
+            assertNull(dto.productoId());
+            assertEquals("Producto Desconocido", dto.productoNombre());
+            assertEquals("NO_APLICA", dto.productoTono());
+            assertNull(dto.marcaNombre());
+            assertEquals(18000.0, dto.precioUnitario());
+            assertEquals(3, dto.cantidad());
+            assertEquals(54000.0, dto.subtotal());
+        }
+
+        @Test
+        @DisplayName("Debe priorizar snapshot histórico en DetalleFactura frente a cambios posteriores en Producto (Spec 013 - RF-003)")
+        void testPriorizaSnapshotHistoricoSobreProductoActual() {
+            Marca marcaActual = new Marca("Marca Actual");
+            Producto productoActual = new Producto();
+            productoActual.setId(44L);
+            productoActual.setNombre("Nombre Editado");
+            productoActual.setTono("99");
+            productoActual.setMarca(marcaActual);
+            productoActual.setPrecio(40000.0);
+
+            DetalleFactura detalle = new DetalleFactura();
+            detalle.setId(301L);
+            detalle.setProducto(productoActual);
+            detalle.setProductoNombre("Labial Velvet Original");
+            detalle.setProductoTono("05");
+            detalle.setMarcaNombre("Marca Original");
+            detalle.setPrecioUnitario(35000.0);
+            detalle.setCantidad(1);
+            detalle.setSubtotal(35000.0);
+
+            DetalleFacturaResponse dto = DetalleFacturaResponse.fromEntity(detalle);
+
+            assertEquals("Labial Velvet Original", dto.productoNombre());
+            assertEquals("05", dto.productoTono());
+            assertEquals("Marca Original", dto.marcaNombre());
+        }
+
+        @Test
+        @DisplayName("Debe aplicar fallback brownfield a Producto cuando el snapshot histórico está nulo o en blanco (Spec 013 - RF-003)")
+        void testFallbackBrownfieldCuandoSnapshotEsBlanco() {
+            Marca marca = new Marca("Vogue");
+            Producto producto = new Producto();
+            producto.setId(45L);
+            producto.setNombre("Polvo Suelto");
+            producto.setTono("2");
+            producto.setMarca(marca);
+
+            DetalleFactura detalle = new DetalleFactura();
+            detalle.setId(302L);
+            detalle.setProducto(producto);
+            detalle.setProductoNombre("   ");
+            detalle.setProductoTono("  ");
+            detalle.setMarcaNombre("");
+            detalle.setPrecioUnitario(28000.0);
+            detalle.setCantidad(2);
+            detalle.setSubtotal(56000.0);
+
+            DetalleFacturaResponse dto = DetalleFacturaResponse.fromEntity(detalle);
+
+            assertEquals("Polvo Suelto", dto.productoNombre());
+            assertEquals("2", dto.productoTono());
+            assertEquals("Vogue", dto.marcaNombre());
+        }
+
+        @Test
+        @DisplayName("Debe mantener constructor de compatibilidad de 6 parámetros con defaults")
+        void testConstructorCompatibilidadSeisParametros() {
+            DetalleFacturaResponse dto = new DetalleFacturaResponse(
+                    201L,
+                    30L,
+                    "Corrector Líquido",
+                    25000.0,
+                    2,
+                    50000.0
+            );
+
+            assertEquals(201L, dto.id());
+            assertEquals(30L, dto.productoId());
+            assertEquals("Corrector Líquido", dto.productoNombre());
+            assertEquals("NO_APLICA", dto.productoTono());
+            assertNull(dto.marcaNombre());
+            assertEquals(25000.0, dto.precioUnitario());
+            assertEquals(2, dto.cantidad());
+            assertEquals(50000.0, dto.subtotal());
         }
     }
 }

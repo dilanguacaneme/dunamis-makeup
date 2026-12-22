@@ -32,4 +32,13 @@ public class DetalleFactura {
     private Double precioUnitario;
 
     private Double subtotal;
+
+    @Column(name = "producto_nombre", length = 255)
+    private String productoNombre;
+
+    @Column(name = "producto_tono", length = 20)
+    private String productoTono;
+
+    @Column(name = "marca_nombre", length = 80)
+    private String marcaNombre;
 }

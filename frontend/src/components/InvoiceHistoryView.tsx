@@ -14,8 +14,13 @@ import {
   HelpCircle,
   Ban,
 } from 'lucide-react';
-import { downloadInvoicePDF, formatCOP } from '../services/pdfGenerator';
+import { formatCOP } from '../utils/formatters';
+import { formatFechaParts, getColombiaDateKey } from '../utils/dateFormat';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { PaginationControls } from './PaginationControls';
 import type { Factura, Usuario, FilterPaymentStatus, EstadoPagoFactura } from '../types';
+
+const INVOICES_PER_PAGE = 20;
 
 interface InvoiceHistoryViewProps {
   invoices: Factura[];
@@ -35,6 +40,20 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<FilterPaymentStatus>('TODOS');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 220);
+
+  const handleDownloadPDF = async (invoice: Factura) => {
+    try {
+      setPdfError(null);
+      const { downloadInvoicePDF } = await import('../services/pdfGenerator');
+      downloadInvoicePDF(invoice);
+    } catch (err) {
+      console.error('Error al generar el PDF de la factura:', err);
+      setPdfError('No se pudo generar el comprobante PDF. Intenta nuevamente.');
+    }
+  };
 
   // Total count of cancelled invoices
   const anuladasCount = useMemo(() => {
@@ -44,8 +63,8 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
   const filteredInvoices = useMemo(() => {
     return invoices.filter((inv) => {
       // 1. Customer, ID, or seller search
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
+      if (debouncedSearchQuery.trim()) {
+        const query = debouncedSearchQuery.toLowerCase().trim();
         const matchesClient = (inv.cliente || '').toLowerCase().includes(query);
         const matchesId = inv.id.toString().includes(query);
         const matchesSeller = (inv.vendedorNombre || inv.vendedorUsuario || '')
@@ -54,9 +73,9 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
         if (!matchesClient && !matchesId && !matchesSeller) return false;
       }
 
-      // 2. Date filter
+      // 2. Date filter (normalizado a fecha local de Colombia YYYY-MM-DD)
       if (dateFilter) {
-        if (inv.fecha !== dateFilter) return false;
+        if (getColombiaDateKey(inv.fecha) !== dateFilter) return false;
       }
 
       // 3. Payment status filter: Ocultar anuladas por defecto en vistas comerciales
@@ -77,7 +96,14 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
 
       return true;
     });
-  }, [invoices, searchQuery, dateFilter, paymentFilter]);
+  }, [invoices, debouncedSearchQuery, dateFilter, paymentFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / INVOICES_PER_PAGE));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const paginatedInvoices = useMemo(() => {
+    const start = (safePage - 1) * INVOICES_PER_PAGE;
+    return filteredInvoices.slice(start, start + INVOICES_PER_PAGE);
+  }, [filteredInvoices, safePage]);
 
   // Totals calculations (exclude cancelled invoices)
   const totalFacturadoSum = useMemo(() => {
@@ -347,8 +373,12 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
               type="text"
               className="form-input"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               placeholder="Buscar por cliente, N° factura o vendedor..."
+              aria-label="Buscar facturas por cliente, número o vendedor"
               style={{
                 paddingLeft: '2.35rem',
                 paddingRight: searchQuery ? '2.2rem' : '0.85rem',
@@ -359,8 +389,12 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setCurrentPage(1);
+                }}
                 title="Borrar búsqueda"
+                aria-label="Limpiar búsqueda"
                 style={{
                   position: 'absolute',
                   right: '0.65rem',
@@ -383,7 +417,10 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
             <select
               id="inv-payment-filter"
               value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value as FilterPaymentStatus)}
+              onChange={(e) => {
+                setPaymentFilter(e.target.value as FilterPaymentStatus);
+                setCurrentPage(1);
+              }}
               className="form-select"
               style={{
                 padding: '0.3rem 0.65rem',
@@ -412,7 +449,10 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
             <input
               type="date"
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
+              onChange={(e) => {
+                setDateFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               style={{
                 border: 'none',
                 outline: 'none',
@@ -421,12 +461,17 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                 backgroundColor: 'transparent',
               }}
               title="Filtrar por fecha específica"
+              aria-label="Filtrar facturas por fecha"
             />
             {dateFilter && (
               <button
                 type="button"
-                onClick={() => setDateFilter('')}
+                onClick={() => {
+                  setDateFilter('');
+                  setCurrentPage(1);
+                }}
                 title="Quitar filtro de fecha"
+                aria-label="Limpiar filtro de fecha"
                 style={{ color: 'var(--color-text-subtle)', padding: '0.15rem' }}
               >
                 <X size={13} />
@@ -514,7 +559,10 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
           <button
             type="button"
             className="btn-ghost"
-            onClick={() => setPaymentFilter('TODOS')}
+            onClick={() => {
+              setPaymentFilter('TODOS');
+              setCurrentPage(1);
+            }}
             style={{
               fontSize: '0.78rem',
               color: 'var(--color-crimson)',
@@ -526,6 +574,36 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
             }}
           >
             ← Volver a Ventas Activas
+          </button>
+        </div>
+      )}
+
+      {/* PDF error alert if dynamic import fails */}
+      {pdfError && (
+        <div
+          role="alert"
+          style={{
+            backgroundColor: 'var(--color-crimson-light)',
+            border: '1px solid var(--color-crimson-border)',
+            color: 'var(--color-crimson)',
+            padding: '0.75rem 1rem',
+            borderRadius: 'var(--radius-md)',
+            fontSize: '0.825rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+          }}
+        >
+          <span>{pdfError}</span>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setPdfError(null)}
+            aria-label="Cerrar error de PDF"
+            style={{ padding: '0.2rem', color: 'var(--color-crimson)' }}
+          >
+            <X size={14} />
           </button>
         </div>
       )}
@@ -574,6 +652,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                 setSearchQuery('');
                 setDateFilter('');
                 setPaymentFilter('TODOS');
+                setCurrentPage(1);
               }}
               style={{ marginTop: '0.5rem' }}
             >
@@ -587,7 +666,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
             <thead>
               <tr>
                 <th style={{ width: '5.5rem' }}>N° Factura</th>
-                <th style={{ width: '7rem' }}>Fecha</th>
+                <th style={{ width: '8.5rem' }}>Fecha</th>
                 <th>Cliente</th>
                 <th style={{ width: '8.5rem' }}>Teléfono</th>
                 <th>Vendedor(a)</th>
@@ -597,7 +676,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {filteredInvoices.map((invoice) => (
+              {paginatedInvoices.map((invoice) => (
                 <tr
                   key={invoice.id}
                   style={invoice.anulada ? { opacity: 0.75, backgroundColor: 'rgba(217, 72, 95, 0.04)' } : undefined}
@@ -606,7 +685,21 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                     #{invoice.id} {invoice.anulada && <span style={{ fontSize: '0.7rem' }}>❌</span>}
                   </td>
                   <td style={{ color: 'var(--color-text-muted)', fontSize: '0.825rem' }}>
-                    {invoice.fecha || '—'}
+                    {(() => {
+                      const { dateLabel, timeLabel } = formatFechaParts(invoice.fecha);
+                      return (
+                        <div style={{ lineHeight: 1.25 }}>
+                          <div style={{ fontWeight: 500, color: 'var(--color-text-main)' }}>
+                            {dateLabel}
+                          </div>
+                          {timeLabel && (
+                            <div style={{ fontSize: '0.73rem', color: 'var(--color-text-subtle)' }}>
+                              {timeLabel}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td>
                     <div
@@ -645,6 +738,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                         className="btn-ghost"
                         onClick={() => onViewInvoiceDetails(invoice.id)}
                         title="Ver detalle del comprobante"
+                        aria-label={`Ver detalle de la factura #${invoice.id}`}
                         style={{ padding: '0.35rem 0.5rem', fontSize: '0.78rem' }}
                       >
                         <Eye size={14} />
@@ -655,7 +749,7 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
                       <button
                         type="button"
                         className="btn-ghost"
-                        onClick={() => downloadInvoicePDF(invoice)}
+                        onClick={() => void handleDownloadPDF(invoice)}
                         title="Descargar factura en PDF para el cliente"
                         style={{ padding: '0.35rem', color: 'var(--color-rosewood)' }}
                         aria-label={`Descargar factura #${invoice.id} en PDF`}
@@ -669,6 +763,15 @@ export const InvoiceHistoryView: React.FC<InvoiceHistoryViewProps> = ({
             </tbody>
           </table>
         </div>
+      )}
+      {!isLoading && filteredInvoices.length > 0 && (
+        <PaginationControls
+          currentPage={safePage}
+          totalItems={filteredInvoices.length}
+          pageSize={INVOICES_PER_PAGE}
+          onPageChange={setCurrentPage}
+          itemLabel="facturas"
+        />
       )}
     </div>
   );

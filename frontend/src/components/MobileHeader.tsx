@@ -44,6 +44,9 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             <img
               src="/logo-dunamis.webp"
               alt="Dunamis Makeup"
+              width={36}
+              height={36}
+              decoding="async"
               className="mobile-brand-logo-img"
             />
           </div>

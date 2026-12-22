@@ -1,0 +1,27 @@
+{
+  "harness-guardrails": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ./harness/scripts/pre_tool_guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "harness-stop-verification": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python ./harness/scripts/stop_gate.py",
+        "timeout": 30
+      }
+    ]
+  }
+}

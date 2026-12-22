@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Printer,
@@ -18,7 +18,9 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { inventoryApi } from '../services/api';
-import { downloadInvoicePDF, formatCOP } from '../services/pdfGenerator';
+import { formatCOP } from '../utils/formatters';
+import { formatFechaParts } from '../utils/dateFormat';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import type { Factura, Usuario, EstadoPagoFactura, MedioPago } from '../types';
 
 interface InvoiceDetailModalProps {
@@ -39,16 +41,14 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   if (!invoiceId) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <InvoiceDetailModalContent
-        key={invoiceId}
-        invoiceId={invoiceId}
-        onClose={onClose}
-        isDemo={isDemo}
-        currentUser={currentUser}
-        onInvoiceUpdated={onInvoiceUpdated}
-      />
-    </div>
+    <InvoiceDetailModalContent
+      key={invoiceId}
+      invoiceId={invoiceId}
+      onClose={onClose}
+      isDemo={isDemo}
+      currentUser={currentUser}
+      onInvoiceUpdated={onInvoiceUpdated}
+    />
   );
 };
 
@@ -84,6 +84,16 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelSuccessMsg, setCancelSuccessMsg] = useState<string | null>(null);
 
+  const modalRef = useRef<HTMLDivElement>(null);
+  const isBusy = isRecordingPayment || isCancelling;
+
+  useAccessibleModal({
+    isOpen: true,
+    onClose,
+    disabled: isBusy,
+    containerRef: modalRef,
+  });
+
   useEffect(() => {
     let isMounted = true;
     const fetchInvoice = async () => {
@@ -115,9 +125,16 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
     window.print();
   };
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     if (!invoice) return;
-    downloadInvoicePDF(invoice);
+    try {
+      setError(null);
+      const { downloadInvoicePDF } = await import('../services/pdfGenerator');
+      downloadInvoicePDF(invoice);
+    } catch (err: any) {
+      console.error('Error al generar el PDF de la factura:', err);
+      setError(err?.message || 'No se pudo generar el comprobante PDF.');
+    }
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -198,13 +215,21 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
 
   return (
     <div
-      className="modal-content invoice-printable-container"
-      onClick={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="invoice-detail-title"
-      style={{ maxWidth: '700px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+      className="modal-backdrop"
+      onClick={() => {
+        if (!isBusy) onClose();
+      }}
     >
+      <div
+        ref={modalRef}
+        className="modal-content invoice-printable-container"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="invoice-detail-title"
+        tabIndex={-1}
+        style={{ maxWidth: '700px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+      >
       {/* Modal Header */}
       <div
         className="no-print"
@@ -250,7 +275,14 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
             </span>
           </div>
         </div>
-        <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '0.4rem' }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={onClose}
+          disabled={isBusy}
+          aria-label="Cerrar detalle de factura"
+          style={{ padding: '0.4rem' }}
+        >
           <X size={18} />
         </button>
       </div>
@@ -305,7 +337,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
               </div>
               {invoice.fechaAnulacion && (
                 <div style={{ fontSize: '0.75rem', opacity: 0.9, marginTop: '0.15rem' }}>
-                  Fecha anulación: {invoice.fechaAnulacion}
+                  Fecha anulación: {formatFechaParts(invoice.fechaAnulacion).fullLabel}
                 </div>
               )}
               <div style={{ fontSize: '0.75rem', fontWeight: 600, marginTop: '0.35rem', color: 'var(--color-rosewood-deep)' }}>
@@ -464,7 +496,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                   <span>Fecha & Atención:</span>
                 </div>
                 <div style={{ fontWeight: 600, color: 'var(--color-text-main)' }}>
-                  {invoice.fecha || 'Hoy'}
+                  {invoice.fecha ? formatFechaParts(invoice.fecha).fullLabel : 'Hoy'}
                 </div>
                 <div style={{ color: 'var(--color-text-muted)', marginTop: '0.15rem' }}>
                   Por: {invoice.vendedorNombre || invoice.vendedorUsuario || 'Dunamis Makeup'}
@@ -491,34 +523,41 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                 </thead>
                 <tbody>
                   {invoice.detalles && invoice.detalles.length > 0 ? (
-                    invoice.detalles.map((detalle, idx) => (
-                      <tr key={idx} style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
-                        <td style={{ padding: '0.65rem 0.25rem' }}>
-                          <div style={{ fontWeight: 600, color: 'var(--color-rosewood-deep)', textDecoration: isAnulada ? 'line-through' : 'none' }}>
-                            {detalle.productoNombre || detalle.producto?.nombre || 'Producto cosmético'}
-                            {detalle.producto?.tono && detalle.producto.tono !== 'NO_APLICA' && (
-                              <span style={{ fontSize: '0.8rem', color: 'var(--color-plum)', marginLeft: '0.35rem', fontWeight: 600 }}>
-                                (Tono {detalle.producto.tono})
-                              </span>
-                            )}
-                          </div>
-                          {detalle.producto?.marca && (
-                            <div style={{ fontSize: '0.725rem', color: 'var(--color-text-subtle)' }}>
-                              Marca: {detalle.producto.marca.nombre}
+                    invoice.detalles.map((detalle, idx) => {
+                      const rawTono = (detalle.productoTono ?? detalle.producto?.tono)?.trim();
+                      const tono = rawTono && rawTono !== 'NO_APLICA' ? rawTono : null;
+                      const marcaNombre =
+                        (detalle.marcaNombre ?? detalle.producto?.marca?.nombre)?.trim() || null;
+
+                      return (
+                        <tr key={idx} style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
+                          <td style={{ padding: '0.65rem 0.25rem' }}>
+                            <div style={{ fontWeight: 600, color: 'var(--color-rosewood-deep)', textDecoration: isAnulada ? 'line-through' : 'none' }}>
+                              {detalle.productoNombre || detalle.producto?.nombre || 'Producto cosmético'}
+                              {tono && (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--color-plum)', marginLeft: '0.35rem', fontWeight: 600 }}>
+                                  (Tono {tono})
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </td>
-                        <td style={{ padding: '0.65rem 0.25rem', textAlign: 'center', fontWeight: 600 }}>
-                          {detalle.cantidad}
-                        </td>
-                        <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right' }} className="tabular-numbers">
-                          {formatCOP(detalle.precioUnitario ?? detalle.producto?.precio ?? 0)}
-                        </td>
-                        <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right', fontWeight: 600 }} className="tabular-numbers">
-                          {formatCOP(detalle.subtotal)}
-                        </td>
-                      </tr>
-                    ))
+                            {marcaNombre && (
+                              <div style={{ fontSize: '0.725rem', color: 'var(--color-text-subtle)' }}>
+                                Marca: {marcaNombre}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.65rem 0.25rem', textAlign: 'center', fontWeight: 600 }}>
+                            {detalle.cantidad}
+                          </td>
+                          <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right' }} className="tabular-numbers">
+                            {formatCOP(detalle.precioUnitario ?? detalle.producto?.precio ?? 0)}
+                          </td>
+                          <td style={{ padding: '0.65rem 0.25rem', textAlign: 'right', fontWeight: 600 }} className="tabular-numbers">
+                            {formatCOP(detalle.subtotal)}
+                          </td>
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
                       <td colSpan={4} style={{ padding: '1rem', textAlign: 'center', color: 'var(--color-text-muted)' }}>
@@ -651,7 +690,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                         )}
                       </div>
                       <span style={{ color: 'var(--color-text-subtle)', fontSize: '0.72rem' }}>
-                        {abono.fecha || 'Reciente'}
+                        {abono.fecha ? formatFechaParts(abono.fecha).fullLabel : 'Reciente'}
                       </span>
                     </div>
                   ))}
@@ -732,10 +771,14 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem', alignItems: 'center' }}>
                   <div>
-                    <label style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.15rem' }}>
+                    <label
+                      htmlFor="invoice-abono-input"
+                      style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.15rem' }}
+                    >
                       Monto a abonar (COP)*
                     </label>
                     <input
+                      id="invoice-abono-input"
                       type="number"
                       min="1"
                       max={saldoPendiente}
@@ -749,10 +792,14 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.15rem' }}>
+                    <label
+                      htmlFor="invoice-medio-pago"
+                      style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.15rem' }}
+                    >
                       Medio de pago*
                     </label>
                     <select
+                      id="invoice-medio-pago"
                       value={medioPagoInput}
                       onChange={(e) => setMedioPagoInput(e.target.value as MedioPago)}
                       className="form-select"
@@ -768,11 +815,15 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
                   </div>
 
                   <div style={{ gridColumn: 'span 2' }}>
-                    <label style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.15rem' }}>
+                    <label
+                      htmlFor="invoice-abono-notas"
+                      style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.15rem' }}
+                    >
                       Nota o referencia (opcional)
                     </label>
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <input
+                        id="invoice-abono-notas"
                         type="text"
                         value={notaInput}
                         onChange={(e) => setNotaInput(e.target.value)}
@@ -898,7 +949,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
             <button
               type="button"
               className="btn-primary"
-              onClick={handleDownloadPDF}
+              onClick={() => void handleDownloadPDF()}
               disabled={!invoice}
               title="Descargar comprobante en PDF para el cliente"
             >
@@ -936,10 +987,11 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
             )}
           </div>
 
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={isBusy}>
             Cerrar
           </button>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -14,9 +14,15 @@ import {
   Search,
   X,
   Info,
+  Ban,
 } from 'lucide-react';
-import { downloadInvoicePDF, formatCOP } from '../services/pdfGenerator';
+import { formatCOP } from '../utils/formatters';
+import { formatFechaParts, getColombiaMonthKey } from '../utils/dateFormat';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { PaginationControls } from './PaginationControls';
 import type { Factura, FilterPaymentStatus, EstadoPagoFactura } from '../types';
+
+const INVOICES_PER_PAGE = 20;
 
 interface MonthlySalesViewProps {
   invoices: Factura[];
@@ -35,8 +41,9 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   const availableMonths = useMemo(() => {
     const monthsSet = new Set<string>();
     invoices.forEach((inv) => {
-      if (inv.fecha && inv.fecha.length >= 7) {
-        monthsSet.add(inv.fecha.substring(0, 7));
+      const monthKey = getColombiaMonthKey(inv.fecha);
+      if (monthKey) {
+        monthsSet.add(monthKey);
       }
     });
     // Sort descending (most recent first)
@@ -54,6 +61,20 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   // Filters within month
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<FilterPaymentStatus>('TODOS');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 220);
+
+  const handleDownloadPDF = async (invoice: Factura) => {
+    try {
+      setPdfError(null);
+      const { downloadInvoicePDF } = await import('../services/pdfGenerator');
+      downloadInvoicePDF(invoice);
+    } catch (err) {
+      console.error('Error al generar el PDF de la factura:', err);
+      setPdfError('No se pudo generar el comprobante PDF. Intenta nuevamente.');
+    }
+  };
 
   // Month label helper
   const formatMonthLabel = (yearMonth: string): string => {
@@ -72,46 +93,67 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   // Invoices filtered by month
   const monthInvoices = useMemo(() => {
     if (selectedMonth === 'TODOS') return invoices;
-    return invoices.filter((inv) => inv.fecha && inv.fecha.startsWith(selectedMonth));
+    return invoices.filter((inv) => getColombiaMonthKey(inv.fecha) === selectedMonth);
   }, [invoices, selectedMonth]);
 
-  // Filtered invoices within month (by search and payment status)
+  // Total count of cancelled invoices in the selected month
+  const anuladasCount = useMemo(() => {
+    return monthInvoices.filter((inv) => inv.anulada).length;
+  }, [monthInvoices]);
+
+  // Filtered invoices within month (by search and payment status, hiding cancelled by default)
   const filteredInvoices = useMemo(() => {
     return monthInvoices.filter((inv) => {
       // 1. Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (debouncedSearchQuery.trim()) {
+        const q = debouncedSearchQuery.toLowerCase().trim();
         const matchesClient = (inv.cliente || '').toLowerCase().includes(q);
         const matchesId = inv.id.toString().includes(q);
         const matchesSeller = (inv.vendedorNombre || inv.vendedorUsuario || '').toLowerCase().includes(q);
         if (!matchesClient && !matchesId && !matchesSeller) return false;
       }
 
-      // 2. Payment status
-      if (paymentFilter !== 'TODOS') {
-        const status = inv.estadoPago || 'SIN_REGISTRO';
-        if (paymentFilter === 'ABONO_PARCIAL' || paymentFilter === 'PARCIAL') {
-          if (status !== 'ABONO_PARCIAL' && status !== 'PARCIAL') return false;
-        } else if (status !== paymentFilter) {
-          return false;
+      // 2. Payment status: ocultar anuladas por defecto en filtros comerciales
+      if (paymentFilter === 'ANULADA') {
+        if (!inv.anulada) return false;
+      } else {
+        if (inv.anulada) return false;
+        if (paymentFilter !== 'TODOS') {
+          const status = inv.estadoPago || 'SIN_REGISTRO';
+          if (paymentFilter === 'ABONO_PARCIAL' || paymentFilter === 'PARCIAL') {
+            if (status !== 'ABONO_PARCIAL' && status !== 'PARCIAL') return false;
+          } else if (status !== paymentFilter) {
+            return false;
+          }
         }
       }
 
       return true;
     });
-  }, [monthInvoices, searchQuery, paymentFilter]);
+  }, [monthInvoices, debouncedSearchQuery, paymentFilter]);
 
-  // Aggregate financial metrics for the selected month
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / INVOICES_PER_PAGE));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const paginatedInvoices = useMemo(() => {
+    const start = (safePage - 1) * INVOICES_PER_PAGE;
+    return filteredInvoices.slice(start, start + INVOICES_PER_PAGE);
+  }, [filteredInvoices, safePage]);
+
+  // Aggregate financial metrics for the selected month (excluding cancelled invoices)
   const monthlyTotals = useMemo(() => {
     let facturado = 0;
     let recaudado = 0;
     let saldo = 0;
+    let activeCount = 0;
     let pagadasCount = 0;
     let abonosCount = 0;
     let pendientesCount = 0;
     let sinRegistroCount = 0;
 
     monthInvoices.forEach((inv) => {
+      if (inv.anulada) return;
+
+      activeCount++;
       const invTotal = inv.total || 0;
       facturado += invTotal;
 
@@ -139,7 +181,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
       }
     });
 
-    const ticketPromedio = monthInvoices.length > 0 ? Math.round(facturado / monthInvoices.length) : 0;
+    const ticketPromedio = activeCount > 0 ? Math.round(facturado / activeCount) : 0;
     const porcentajeRecaudo = facturado > 0 ? Math.min(100, Math.round((recaudado / facturado) * 100)) : 100;
 
     return {
@@ -148,7 +190,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
       saldo,
       ticketPromedio,
       porcentajeRecaudo,
-      totalInvoices: monthInvoices.length,
+      totalInvoices: activeCount,
       pagadasCount,
       abonosCount,
       pendientesCount,
@@ -157,6 +199,29 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   }, [monthInvoices]);
 
   const getPaymentBadge = (invoice: Factura) => {
+    if (invoice.anulada) {
+      return (
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.3rem',
+            fontSize: '0.72rem',
+            fontWeight: 700,
+            color: 'var(--color-crimson)',
+            backgroundColor: 'var(--color-crimson-light)',
+            border: '1px solid var(--color-crimson-border)',
+            padding: '0.15rem 0.55rem',
+            borderRadius: 'var(--radius-full)',
+          }}
+          title={`Factura anulada: ${invoice.motivoAnulacion || 'Sin motivo'}`}
+        >
+          <Ban size={11} />
+          <span>Anulada</span>
+        </span>
+      );
+    }
+
     const estado: EstadoPagoFactura = invoice.estadoPago || 'SIN_REGISTRO';
     const abonado = invoice.valorAbonado !== undefined ? invoice.valorAbonado : estado === 'PAGADA' ? invoice.total : 0;
     const saldo = invoice.saldoPendiente !== undefined ? invoice.saldoPendiente : Math.max(0, invoice.total - abonado);
@@ -301,8 +366,12 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
           <select
             id="monthly-sales-picker"
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="input-select"
+            onChange={(e) => {
+              setSelectedMonth(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="form-select"
+            aria-label="Seleccionar periodo mensual"
             style={{
               fontWeight: 700,
               color: 'var(--color-rosewood-deep)',
@@ -655,14 +724,23 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
               type="text"
               placeholder="Buscar cliente, N° o vendedora..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="input-field"
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="form-input"
+              aria-label="Buscar facturas del mes por cliente, número o vendedora"
               style={{ paddingLeft: '2.25rem', fontSize: '0.85rem', width: '100%' }}
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setCurrentPage(1);
+                }}
+                title="Limpiar búsqueda"
+                aria-label="Limpiar búsqueda"
                 style={{
                   position: 'absolute',
                   right: '0.5rem',
@@ -682,22 +760,67 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
           {/* Payment Status Dropdown Filter */}
           <select
             value={paymentFilter}
-            onChange={(e) => setPaymentFilter(e.target.value as FilterPaymentStatus)}
-            className="input-select"
-            style={{ fontSize: '0.85rem', width: 'auto' }}
+            onChange={(e) => {
+              setPaymentFilter(e.target.value as FilterPaymentStatus);
+              setCurrentPage(1);
+            }}
+            className="form-select"
+            aria-label="Filtrar por estado de pago"
+            style={{
+              fontSize: '0.85rem',
+              width: 'auto',
+              backgroundColor: paymentFilter === 'ANULADA' ? 'var(--color-crimson-light)' : undefined,
+              borderColor: paymentFilter === 'ANULADA' ? 'var(--color-crimson-border)' : undefined,
+              color: paymentFilter === 'ANULADA' ? 'var(--color-crimson)' : undefined,
+              fontWeight: paymentFilter === 'ANULADA' ? 600 : undefined,
+            }}
           >
             <option value="TODOS">Todos los estados de pago</option>
             <option value="PAGADA">Solo Pagadas</option>
             <option value="ABONO_PARCIAL">Solo Abono parcial</option>
             <option value="PENDIENTE">Solo Pendientes</option>
             <option value="SIN_REGISTRO">Solo Sin registro de pago</option>
+            {(anuladasCount > 0 || paymentFilter === 'ANULADA') && (
+              <option value="ANULADA">Archivo de Anuladas ({anuladasCount})</option>
+            )}
           </select>
         </div>
 
         <div style={{ fontSize: '0.825rem', color: 'var(--color-text-muted)' }}>
-          Mostrando <strong>{filteredInvoices.length}</strong> de <strong>{monthInvoices.length}</strong> facturas
+          Mostrando <strong>{filteredInvoices.length}</strong> de{' '}
+          <strong>{paymentFilter === 'ANULADA' ? anuladasCount : monthlyTotals.totalInvoices}</strong> facturas
         </div>
       </div>
+
+      {/* PDF error alert if dynamic import fails */}
+      {pdfError && (
+        <div
+          role="alert"
+          style={{
+            backgroundColor: 'var(--color-crimson-light)',
+            border: '1px solid var(--color-crimson-border)',
+            color: 'var(--color-crimson)',
+            padding: '0.75rem 1rem',
+            borderRadius: 'var(--radius-md)',
+            fontSize: '0.825rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+          }}
+        >
+          <span>{pdfError}</span>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setPdfError(null)}
+            aria-label="Cerrar error de PDF"
+            style={{ padding: '0.2rem', color: 'var(--color-crimson)' }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Invoices Detailed Table for the Month */}
       {isLoading ? (
@@ -736,6 +859,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
               onClick={() => {
                 setSearchQuery('');
                 setPaymentFilter('TODOS');
+                setCurrentPage(1);
               }}
               style={{ marginTop: '0.5rem' }}
             >
@@ -749,7 +873,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
             <thead>
               <tr>
                 <th style={{ width: '5.5rem' }}>N° Factura</th>
-                <th style={{ width: '7rem' }}>Fecha</th>
+                <th style={{ width: '8.5rem' }}>Fecha</th>
                 <th>Cliente</th>
                 <th>Vendedor(a)</th>
                 <th style={{ textAlign: 'right', width: '8.5rem' }}>Total</th>
@@ -760,7 +884,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {filteredInvoices.map((invoice) => {
+              {paginatedInvoices.map((invoice) => {
                 const estado: EstadoPagoFactura = invoice.estadoPago || 'SIN_REGISTRO';
                 const isSinRegistro = estado === 'SIN_REGISTRO';
                 const abonado =
@@ -777,15 +901,38 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                     : Math.max(0, invoice.total - abonado);
 
                 return (
-                  <tr key={invoice.id}>
-                    <td style={{ fontWeight: 700, color: 'var(--color-rosewood)' }}>
+                  <tr
+                    key={invoice.id}
+                    style={invoice.anulada ? { opacity: 0.75, backgroundColor: 'rgba(217, 72, 95, 0.04)' } : undefined}
+                  >
+                    <td style={{ fontWeight: 700, color: invoice.anulada ? 'var(--color-crimson)' : 'var(--color-rosewood)' }}>
                       #{invoice.id}
                     </td>
                     <td style={{ color: 'var(--color-text-muted)', fontSize: '0.825rem' }}>
-                      {invoice.fecha || '—'}
+                      {(() => {
+                        const { dateLabel, timeLabel } = formatFechaParts(invoice.fecha);
+                        return (
+                          <div style={{ lineHeight: 1.25 }}>
+                            <div style={{ fontWeight: 500, color: 'var(--color-text-main)' }}>
+                              {dateLabel}
+                            </div>
+                            {timeLabel && (
+                              <div style={{ fontSize: '0.73rem', color: 'var(--color-text-subtle)' }}>
+                                {timeLabel}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600, color: 'var(--color-rosewood-deep)' }}>
+                      <div
+                        style={{
+                          fontWeight: 600,
+                          color: invoice.anulada ? 'var(--color-text-muted)' : 'var(--color-rosewood-deep)',
+                          textDecoration: invoice.anulada ? 'line-through' : 'none',
+                        }}
+                      >
                         {invoice.cliente}
                       </div>
                       {invoice.telefonoCliente && (
@@ -800,7 +947,11 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                     <td style={{ textAlign: 'right' }}>
                       <span
                         className="tabular-numbers"
-                        style={{ fontWeight: 700, color: 'var(--color-rosewood-deep)' }}
+                        style={{
+                          fontWeight: 700,
+                          color: invoice.anulada ? 'var(--color-text-muted)' : 'var(--color-rosewood-deep)',
+                          textDecoration: invoice.anulada ? 'line-through' : 'none',
+                        }}
                       >
                         {formatCOP(invoice.total)}
                       </span>
@@ -808,9 +959,12 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                     <td style={{ textAlign: 'right' }}>
                       <span
                         className="tabular-numbers"
-                        style={{ fontWeight: 600, color: isSinRegistro ? 'var(--color-text-muted)' : 'var(--color-sage)' }}
+                        style={{
+                          fontWeight: 600,
+                          color: isSinRegistro || invoice.anulada ? 'var(--color-text-muted)' : 'var(--color-sage)',
+                        }}
                       >
-                        {isSinRegistro ? '—' : formatCOP(abonado)}
+                        {isSinRegistro || invoice.anulada ? '—' : formatCOP(abonado)}
                       </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>
@@ -818,10 +972,15 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                         className="tabular-numbers"
                         style={{
                           fontWeight: 600,
-                          color: isSinRegistro ? 'var(--color-text-muted)' : saldo > 0 ? 'var(--color-crimson)' : 'var(--color-text-muted)',
+                          color:
+                            isSinRegistro || invoice.anulada
+                              ? 'var(--color-text-muted)'
+                              : saldo > 0
+                              ? 'var(--color-crimson)'
+                              : 'var(--color-text-muted)',
                         }}
                       >
-                        {isSinRegistro ? '—' : formatCOP(saldo)}
+                        {isSinRegistro || invoice.anulada ? '—' : formatCOP(saldo)}
                       </span>
                     </td>
                     <td>{getPaymentBadge(invoice)}</td>
@@ -832,6 +991,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                           className="btn-ghost"
                           onClick={() => onViewInvoiceDetails(invoice.id)}
                           title="Ver detalle de factura"
+                          aria-label={`Ver detalle de la factura #${invoice.id}`}
                           style={{ padding: '0.35rem 0.5rem', fontSize: '0.78rem' }}
                         >
                           <Eye size={14} />
@@ -840,8 +1000,9 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                         <button
                           type="button"
                           className="btn-ghost"
-                          onClick={() => downloadInvoicePDF(invoice)}
+                          onClick={() => void handleDownloadPDF(invoice)}
                           title="Descargar factura en PDF"
+                          aria-label={`Descargar factura #${invoice.id} en PDF`}
                           style={{ padding: '0.35rem 0.5rem', fontSize: '0.78rem', color: 'var(--color-rosewood)' }}
                         >
                           <Download size={14} />
@@ -855,6 +1016,15 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
             </tbody>
           </table>
         </div>
+      )}
+      {!isLoading && filteredInvoices.length > 0 && (
+        <PaginationControls
+          currentPage={safePage}
+          totalItems={filteredInvoices.length}
+          pageSize={INVOICES_PER_PAGE}
+          onPageChange={setCurrentPage}
+          itemLabel="facturas"
+        />
       )}
     </div>
   );

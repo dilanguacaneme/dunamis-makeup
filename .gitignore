@@ -31,3 +31,45 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Environment & Secrets ###
+.env
+.env.*
+!.env.example
+application-local.properties
+application-local.yml
+*.pem
+*.key
+
+### Node / Vite / Frontend ###
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vite/
+*.tsbuildinfo
+*.local
+
+### Logs, Temp & Local DB ###
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.mv.db
+*.trace.db
+*.h2.db
+tmp/
+temp/
+*.tmp
+*.bak
+
+### OS ###
+.DS_Store
+Thumbs.db
+desktop.ini
+
+### Local Tooling & SDD Runtime ###
+.agents/harness/runs/
+.github/modernize/
+.claude/

@@ -1,26 +1,21 @@
 import React from 'react';
-import { TrendingUp, Sparkles } from 'lucide-react';
+import { TrendingUp, Sparkles, Package } from 'lucide-react';
+import { formatCOP } from '../utils/formatters';
 
 interface InventoryStatusBarProps {
   totalInventory: number;
   totalSKUs: number;
+  showFinancialSummary?: boolean;
 }
 
 export const InventoryStatusBar: React.FC<InventoryStatusBarProps> = ({
   totalInventory,
   totalSKUs,
+  showFinancialSummary = true,
 }) => {
-  const formatCOP = (val: number) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
   return (
     <section
-      aria-label="Valoración total del inventario"
+      aria-label={showFinancialSummary ? 'Valoración total del inventario' : 'Estado del Catálogo'}
       style={{
         backgroundColor: '#FFFFFF',
         borderRadius: 'var(--radius-lg)',
@@ -50,39 +45,64 @@ export const InventoryStatusBar: React.FC<InventoryStatusBarProps> = ({
             flexShrink: 0,
           }}
         >
-          <TrendingUp size={22} />
+          {showFinancialSummary ? <TrendingUp size={22} /> : <Package size={22} />}
         </div>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--color-text-muted)' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-              Valoración total del inventario
-            </span>
-            <span
-              style={{
-                fontSize: '0.68rem',
-                fontWeight: 600,
-                color: 'var(--color-rosewood)',
-                backgroundColor: 'var(--color-rose-soft)',
-                padding: '0.1rem 0.45rem',
-                borderRadius: 'var(--radius-full)',
-              }}
-            >
-              COP
-            </span>
-          </div>
-          <div
-            className="tabular-numbers"
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: '1.85rem',
-              fontWeight: 700,
-              color: 'var(--color-rosewood-deep)',
-              letterSpacing: '-0.02em',
-              lineHeight: 1.15,
-            }}
-          >
-            {formatCOP(totalInventory)}
-          </div>
+          {showFinancialSummary ? (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--color-text-muted)' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                  Valoración total del inventario
+                </span>
+                <span
+                  style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 600,
+                    color: 'var(--color-rosewood)',
+                    backgroundColor: 'var(--color-rose-soft)',
+                    padding: '0.1rem 0.45rem',
+                    borderRadius: 'var(--radius-full)',
+                  }}
+                >
+                  COP
+                </span>
+              </div>
+              <div
+                className="tabular-numbers"
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: '1.85rem',
+                  fontWeight: 700,
+                  color: 'var(--color-rosewood-deep)',
+                  letterSpacing: '-0.02em',
+                  lineHeight: 1.15,
+                }}
+              >
+                {formatCOP(totalInventory)}
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--color-text-muted)' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                  Estado del Catálogo
+                </span>
+              </div>
+              <div
+                className="tabular-numbers"
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: '1.5rem',
+                  fontWeight: 700,
+                  color: 'var(--color-rosewood-deep)',
+                  letterSpacing: '-0.02em',
+                  lineHeight: 1.2,
+                }}
+              >
+                {totalSKUs} {totalSKUs === 1 ? 'referencia activa' : 'referencias activas'}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -100,9 +120,15 @@ export const InventoryStatusBar: React.FC<InventoryStatusBarProps> = ({
         }}
       >
         <Sparkles size={14} color="var(--color-rosewood)" />
-        <span>
-          Cálculo sobre <strong style={{ color: 'var(--color-rosewood-deep)' }}>{totalSKUs}</strong> referencias cosméticas registradas
-        </span>
+        {showFinancialSummary ? (
+          <span>
+            Cálculo sobre <strong style={{ color: 'var(--color-rosewood-deep)' }}>{totalSKUs}</strong> referencias cosméticas registradas
+          </span>
+        ) : (
+          <span>
+            Catálogo con <strong style={{ color: 'var(--color-rosewood-deep)' }}>{totalSKUs}</strong> referencias cosméticas disponibles
+          </span>
+        )}
       </div>
     </section>
   );

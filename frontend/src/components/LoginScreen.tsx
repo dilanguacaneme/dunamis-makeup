@@ -49,6 +49,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <img
               src="/logo-dunamis.webp"
               alt="Dunamis Makeup"
+              width={72}
+              height={72}
+              decoding="async"
               className="login-brand-logo-img"
             />
           </div>
