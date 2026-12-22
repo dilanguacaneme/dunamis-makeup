@@ -10,8 +10,12 @@ import com.dunamis.makeup.repository.AbonoFacturaRepository;
 import com.dunamis.makeup.repository.FacturaRepository;
 import com.dunamis.makeup.repository.ProductoRepository;
 import com.dunamis.makeup.repository.UsuarioRepository;
+import com.dunamis.makeup.dto.common.PageResponse;
 import com.dunamis.makeup.dto.factura.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -105,6 +109,9 @@ public class FacturaService {
             DetalleFactura detalle = new DetalleFactura();
             detalle.setFactura(factura);
             detalle.setProducto(producto);
+            detalle.setProductoNombre(producto.getNombre());
+            detalle.setProductoTono(producto.getTono() != null && !producto.getTono().isBlank() ? producto.getTono() : "NO_APLICA");
+            detalle.setMarcaNombre(producto.getMarca() != null ? producto.getMarca().getNombre() : null);
             detalle.setCantidad(item.cantidad());
             detalle.setPrecioUnitario(producto.getPrecio());
             detalle.setSubtotal(subtotal);
@@ -228,6 +235,33 @@ public class FacturaService {
         return listarFacturas(administrador, vendedorUsuario).stream()
                 .map(FacturaResponse::fromEntity)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<FacturaResponse> listarFacturasPaginado(boolean administrador, String vendedorUsuario, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+
+        Page<Long> idPage = administrador
+                ? facturaRepository.findAllIds(pageable)
+                : facturaRepository.findIdsByVendedorUsuarioIgnoreCase(vendedorUsuario, pageable);
+
+        List<FacturaResponse> items = idPage.isEmpty()
+                ? Collections.emptyList()
+                : facturaRepository.findByIdInOrderByFechaDescIdDesc(idPage.getContent()).stream()
+                        .map(FacturaResponse::fromEntity)
+                        .toList();
+
+        return new PageResponse<>(
+                items,
+                idPage.getNumber(),
+                idPage.getSize(),
+                idPage.getTotalElements(),
+                idPage.getTotalPages(),
+                idPage.hasNext(),
+                idPage.hasPrevious()
+        );
     }
 
     @Transactional(readOnly = true)

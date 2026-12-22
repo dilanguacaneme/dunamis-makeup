@@ -10,10 +10,14 @@ import com.dunamis.makeup.repository.CategoriaRepository;
 import com.dunamis.makeup.repository.DetalleFacturaRepository;
 import com.dunamis.makeup.repository.MarcaRepository;
 import com.dunamis.makeup.repository.ProductoRepository;
+import com.dunamis.makeup.dto.common.PageResponse;
 import com.dunamis.makeup.dto.producto.ActualizarProductoRequest;
 import com.dunamis.makeup.dto.producto.CrearProductoRequest;
 import com.dunamis.makeup.dto.producto.ProductoResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -96,6 +100,17 @@ public class ProductoService {
                 ? productoRepository.findAllByOrderByNombreAsc()
                 : productoRepository.findByActivoTrueOrderByNombreAsc();
         return lista.stream().map(ProductoResponse::fromEntity).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ProductoResponse> buscarProductosPaginado(boolean incluirInactivos, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+        Page<Producto> resultado = incluirInactivos
+                ? productoRepository.findAllByOrderByNombreAsc(pageable)
+                : productoRepository.findByActivoTrueOrderByNombreAsc(pageable);
+        return PageResponse.from(resultado.map(ProductoResponse::fromEntity));
     }
 
     @Transactional(readOnly = true)

@@ -18,7 +18,6 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { inventoryApi } from '../services/api';
-import { downloadInvoicePDF } from '../services/pdfGenerator';
 import { formatCOP } from '../utils/formatters';
 import { formatFechaParts } from '../utils/dateFormat';
 import { useAccessibleModal } from '../hooks/useAccessibleModal';
@@ -126,9 +125,16 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
     window.print();
   };
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     if (!invoice) return;
-    downloadInvoicePDF(invoice);
+    try {
+      setError(null);
+      const { downloadInvoicePDF } = await import('../services/pdfGenerator');
+      downloadInvoicePDF(invoice);
+    } catch (err: any) {
+      console.error('Error al generar el PDF de la factura:', err);
+      setError(err?.message || 'No se pudo generar el comprobante PDF.');
+    }
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -943,7 +949,7 @@ const InvoiceDetailModalContent: React.FC<InvoiceDetailModalContentProps> = ({
             <button
               type="button"
               className="btn-primary"
-              onClick={handleDownloadPDF}
+              onClick={() => void handleDownloadPDF()}
               disabled={!invoice}
               title="Descargar comprobante en PDF para el cliente"
             >

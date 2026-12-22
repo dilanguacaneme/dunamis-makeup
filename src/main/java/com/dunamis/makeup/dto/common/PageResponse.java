@@ -1,0 +1,30 @@
+package com.dunamis.makeup.dto.common;
+
+import org.springframework.data.domain.Page;
+
+import java.util.List;
+
+/**
+ * DTO genérico para respuestas paginadas sin exponer PageImpl directamente.
+ */
+public record PageResponse<T>(
+        List<T> items,
+        int page,
+        int size,
+        long totalElements,
+        int totalPages,
+        boolean hasNext,
+        boolean hasPrevious
+) {
+    public static <T> PageResponse<T> from(Page<T> page) {
+        return new PageResponse<>(
+                page.getContent(),
+                page.getNumber(),
+                page.getSize(),
+                page.getTotalElements(),
+                page.getTotalPages(),
+                page.hasNext(),
+                page.hasPrevious()
+        );
+    }
+}

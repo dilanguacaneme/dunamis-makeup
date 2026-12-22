@@ -1,6 +1,7 @@
 package com.dunamis.makeup.service;
 
 import com.dunamis.makeup.entity.Categoria;
+import com.dunamis.makeup.entity.Producto;
 import com.dunamis.makeup.repository.CategoriaRepository;
 import com.dunamis.makeup.repository.ProductoRepository;
 import org.springframework.boot.ApplicationArguments;
@@ -8,6 +9,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -31,23 +33,29 @@ public class CategoriasIniciales implements ApplicationRunner {
                 categoriaRepository.findByNombreIgnoreCase(nombre)
                         .orElseGet(() -> categoriaRepository.save(new Categoria(nombre))));
 
-        // Backfill brownfield: asignar categoría por defecto a productos históricos sin categoría
         Categoria defaultCat = categoriaRepository.findByNombreIgnoreCase("Rostro").orElse(null);
-        if (defaultCat != null) {
-            productoRepository.findAll().stream()
-                    .filter(p -> p.getCategoria() == null)
-                    .forEach(p -> {
-                        p.setCategoria(defaultCat);
-                        productoRepository.save(p);
-                    });
+        List<Producto> pendientes = productoRepository.findProductosConDatosPendientes();
+        if (pendientes == null || pendientes.isEmpty()) {
+            return;
         }
 
-        // Backfill brownfield: asegurar que productos históricos sin tono tengan "NO_APLICA" (Spec 009 - RF-010)
-        productoRepository.findAll().stream()
-                .filter(p -> p.getTono() == null || p.getTono().isBlank())
-                .forEach(p -> {
-                    p.setTono("NO_APLICA");
-                    productoRepository.save(p);
-                });
+        List<Producto> actualizados = new ArrayList<>();
+        for (Producto producto : pendientes) {
+            boolean modificado = false;
+            if (defaultCat != null && producto.getCategoria() == null) {
+                producto.setCategoria(defaultCat);
+                modificado = true;
+            }
+            if (producto.getTono() == null || producto.getTono().isBlank()) {
+                producto.setTono("NO_APLICA");
+                modificado = true;
+            }
+            if (modificado) {
+                actualizados.add(producto);
+            }
+        }
+        if (!actualizados.isEmpty()) {
+            productoRepository.saveAll(actualizados);
+        }
     }
 }

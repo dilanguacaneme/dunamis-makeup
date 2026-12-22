@@ -16,9 +16,13 @@ import {
   Info,
   Ban,
 } from 'lucide-react';
-import { downloadInvoicePDF, formatCOP } from '../services/pdfGenerator';
+import { formatCOP } from '../utils/formatters';
 import { formatFechaParts, getColombiaMonthKey } from '../utils/dateFormat';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { PaginationControls } from './PaginationControls';
 import type { Factura, FilterPaymentStatus, EstadoPagoFactura } from '../types';
+
+const INVOICES_PER_PAGE = 20;
 
 interface MonthlySalesViewProps {
   invoices: Factura[];
@@ -57,6 +61,20 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   // Filters within month
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<FilterPaymentStatus>('TODOS');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 220);
+
+  const handleDownloadPDF = async (invoice: Factura) => {
+    try {
+      setPdfError(null);
+      const { downloadInvoicePDF } = await import('../services/pdfGenerator');
+      downloadInvoicePDF(invoice);
+    } catch (err) {
+      console.error('Error al generar el PDF de la factura:', err);
+      setPdfError('No se pudo generar el comprobante PDF. Intenta nuevamente.');
+    }
+  };
 
   // Month label helper
   const formatMonthLabel = (yearMonth: string): string => {
@@ -87,8 +105,8 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
   const filteredInvoices = useMemo(() => {
     return monthInvoices.filter((inv) => {
       // 1. Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (debouncedSearchQuery.trim()) {
+        const q = debouncedSearchQuery.toLowerCase().trim();
         const matchesClient = (inv.cliente || '').toLowerCase().includes(q);
         const matchesId = inv.id.toString().includes(q);
         const matchesSeller = (inv.vendedorNombre || inv.vendedorUsuario || '').toLowerCase().includes(q);
@@ -112,7 +130,14 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
 
       return true;
     });
-  }, [monthInvoices, searchQuery, paymentFilter]);
+  }, [monthInvoices, debouncedSearchQuery, paymentFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / INVOICES_PER_PAGE));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const paginatedInvoices = useMemo(() => {
+    const start = (safePage - 1) * INVOICES_PER_PAGE;
+    return filteredInvoices.slice(start, start + INVOICES_PER_PAGE);
+  }, [filteredInvoices, safePage]);
 
   // Aggregate financial metrics for the selected month (excluding cancelled invoices)
   const monthlyTotals = useMemo(() => {
@@ -341,7 +366,10 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
           <select
             id="monthly-sales-picker"
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            onChange={(e) => {
+              setSelectedMonth(e.target.value);
+              setCurrentPage(1);
+            }}
             className="form-select"
             aria-label="Seleccionar periodo mensual"
             style={{
@@ -696,7 +724,10 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
               type="text"
               placeholder="Buscar cliente, N° o vendedora..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               className="form-input"
               aria-label="Buscar facturas del mes por cliente, número o vendedora"
               style={{ paddingLeft: '2.25rem', fontSize: '0.85rem', width: '100%' }}
@@ -704,7 +735,10 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setCurrentPage(1);
+                }}
                 title="Limpiar búsqueda"
                 aria-label="Limpiar búsqueda"
                 style={{
@@ -726,7 +760,10 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
           {/* Payment Status Dropdown Filter */}
           <select
             value={paymentFilter}
-            onChange={(e) => setPaymentFilter(e.target.value as FilterPaymentStatus)}
+            onChange={(e) => {
+              setPaymentFilter(e.target.value as FilterPaymentStatus);
+              setCurrentPage(1);
+            }}
             className="form-select"
             aria-label="Filtrar por estado de pago"
             style={{
@@ -754,6 +791,36 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
           <strong>{paymentFilter === 'ANULADA' ? anuladasCount : monthlyTotals.totalInvoices}</strong> facturas
         </div>
       </div>
+
+      {/* PDF error alert if dynamic import fails */}
+      {pdfError && (
+        <div
+          role="alert"
+          style={{
+            backgroundColor: 'var(--color-crimson-light)',
+            border: '1px solid var(--color-crimson-border)',
+            color: 'var(--color-crimson)',
+            padding: '0.75rem 1rem',
+            borderRadius: 'var(--radius-md)',
+            fontSize: '0.825rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+          }}
+        >
+          <span>{pdfError}</span>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setPdfError(null)}
+            aria-label="Cerrar error de PDF"
+            style={{ padding: '0.2rem', color: 'var(--color-crimson)' }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Invoices Detailed Table for the Month */}
       {isLoading ? (
@@ -792,6 +859,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
               onClick={() => {
                 setSearchQuery('');
                 setPaymentFilter('TODOS');
+                setCurrentPage(1);
               }}
               style={{ marginTop: '0.5rem' }}
             >
@@ -816,7 +884,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {filteredInvoices.map((invoice) => {
+              {paginatedInvoices.map((invoice) => {
                 const estado: EstadoPagoFactura = invoice.estadoPago || 'SIN_REGISTRO';
                 const isSinRegistro = estado === 'SIN_REGISTRO';
                 const abonado =
@@ -932,7 +1000,7 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
                         <button
                           type="button"
                           className="btn-ghost"
-                          onClick={() => downloadInvoicePDF(invoice)}
+                          onClick={() => void handleDownloadPDF(invoice)}
                           title="Descargar factura en PDF"
                           aria-label={`Descargar factura #${invoice.id} en PDF`}
                           style={{ padding: '0.35rem 0.5rem', fontSize: '0.78rem', color: 'var(--color-rosewood)' }}
@@ -948,6 +1016,15 @@ export const MonthlySalesView: React.FC<MonthlySalesViewProps> = ({
             </tbody>
           </table>
         </div>
+      )}
+      {!isLoading && filteredInvoices.length > 0 && (
+        <PaginationControls
+          currentPage={safePage}
+          totalItems={filteredInvoices.length}
+          pageSize={INVOICES_PER_PAGE}
+          onPageChange={setCurrentPage}
+          itemLabel="facturas"
+        />
       )}
     </div>
   );

@@ -2,6 +2,8 @@ package com.dunamis.makeup.repository;
 
 import com.dunamis.makeup.entity.Producto;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +19,13 @@ public interface ProductoRepository extends JpaRepository<Producto, Long> {
     List<Producto> findByActivoTrueOrderByNombreAsc();
 
     List<Producto> findAllByOrderByNombreAsc();
+
+    Page<Producto> findByActivoTrueOrderByNombreAsc(Pageable pageable);
+
+    Page<Producto> findAllByOrderByNombreAsc(Pageable pageable);
+
+    @Query("SELECT p FROM Producto p WHERE p.categoria IS NULL OR p.tono IS NULL OR TRIM(p.tono) = ''")
+    List<Producto> findProductosConDatosPendientes();
 
     @Query("SELECT p FROM Producto p WHERE p.activo = true AND p.cantidad <= :umbral ORDER BY p.cantidad ASC")
     List<Producto> obtenerProductosPocoStock(@Param("umbral") Integer umbral);

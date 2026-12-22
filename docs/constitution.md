@@ -1,5 +1,5 @@
 # Constitución de Dunamis Makeup
-1. Stack: Backend Java 17 con Spring Boot; frontend React 19 con TypeScript y Vite; DB PostgreSQL.
+1. Stack: Backend Java 21 LTS con Spring Boot; frontend React 19 con TypeScript y Vite; DB PostgreSQL.
 2. Contratos API: Comunicación exclusiva con DTOs validados; no exponer entidades JPA directamente.
 3. Seguridad: Sesiones de servidor con protección CSRF obligatoria; credenciales solo por variables de entorno.
 4. Integridad transaccional: Facturación y stock son atómicos (@Transactional); nunca permitir stock negativo.

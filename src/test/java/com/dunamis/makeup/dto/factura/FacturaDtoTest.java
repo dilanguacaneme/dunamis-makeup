@@ -368,6 +368,61 @@ class FacturaDtoTest {
         }
 
         @Test
+        @DisplayName("Debe priorizar snapshot histórico en DetalleFactura frente a cambios posteriores en Producto (Spec 013 - RF-003)")
+        void testPriorizaSnapshotHistoricoSobreProductoActual() {
+            Marca marcaActual = new Marca("Marca Actual");
+            Producto productoActual = new Producto();
+            productoActual.setId(44L);
+            productoActual.setNombre("Nombre Editado");
+            productoActual.setTono("99");
+            productoActual.setMarca(marcaActual);
+            productoActual.setPrecio(40000.0);
+
+            DetalleFactura detalle = new DetalleFactura();
+            detalle.setId(301L);
+            detalle.setProducto(productoActual);
+            detalle.setProductoNombre("Labial Velvet Original");
+            detalle.setProductoTono("05");
+            detalle.setMarcaNombre("Marca Original");
+            detalle.setPrecioUnitario(35000.0);
+            detalle.setCantidad(1);
+            detalle.setSubtotal(35000.0);
+
+            DetalleFacturaResponse dto = DetalleFacturaResponse.fromEntity(detalle);
+
+            assertEquals("Labial Velvet Original", dto.productoNombre());
+            assertEquals("05", dto.productoTono());
+            assertEquals("Marca Original", dto.marcaNombre());
+        }
+
+        @Test
+        @DisplayName("Debe aplicar fallback brownfield a Producto cuando el snapshot histórico está nulo o en blanco (Spec 013 - RF-003)")
+        void testFallbackBrownfieldCuandoSnapshotEsBlanco() {
+            Marca marca = new Marca("Vogue");
+            Producto producto = new Producto();
+            producto.setId(45L);
+            producto.setNombre("Polvo Suelto");
+            producto.setTono("2");
+            producto.setMarca(marca);
+
+            DetalleFactura detalle = new DetalleFactura();
+            detalle.setId(302L);
+            detalle.setProducto(producto);
+            detalle.setProductoNombre("   ");
+            detalle.setProductoTono("  ");
+            detalle.setMarcaNombre("");
+            detalle.setPrecioUnitario(28000.0);
+            detalle.setCantidad(2);
+            detalle.setSubtotal(56000.0);
+
+            DetalleFacturaResponse dto = DetalleFacturaResponse.fromEntity(detalle);
+
+            assertEquals("Polvo Suelto", dto.productoNombre());
+            assertEquals("2", dto.productoTono());
+            assertEquals("Vogue", dto.marcaNombre());
+        }
+
+        @Test
         @DisplayName("Debe mantener constructor de compatibilidad de 6 parámetros con defaults")
         void testConstructorCompatibilidadSeisParametros() {
             DetalleFacturaResponse dto = new DetalleFacturaResponse(
